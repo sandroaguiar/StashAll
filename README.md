@@ -24,6 +24,7 @@ Marque e clique em **Baixar selecionados**. O vídeo vai para a pasta escolhida 
 Dependendo da plataforma, o comportamento pode veriar:
 
 **Por módulo**: o popup mostra todos os módulos do curso; marque e baixe. Vídeos no Bunny Stream. 
+
 **Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista do popup). Com legenda. 
 
 Outras plataformas podem ser acrescentadas: cada uma tem um leitor próprio em `extension/sites/`.
