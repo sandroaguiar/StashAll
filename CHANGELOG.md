@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.4] - 2026-12-04
+
+### Alterado
+- **Progresso de um vídeo só**: em vez de "Aula 1 de 1 · 37% · título", aparece só "Baixando · 37%" (o título já está na linha de cima). Nos lotes de "Vídeos nesta página" o contador diz "Vídeo 2 de 3", e o resultado "1 baixado"; "Aula" fica para os cursos.
+- **Nome do site no fim do título**: sai também com "/" (o X mostra `… / X`), mas só quando bate com o endereço da página. Um título como "Aula 3 - Introdução" fica inteiro.
+
 ## [0.5.3] - 2026-12-04
 
 ### Corrigido

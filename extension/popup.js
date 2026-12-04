@@ -264,6 +264,19 @@ function scanPage() {
   return { url: location.href, title: document.title || "", heading, og, vids, frames, drm };
 }
 
+// Tira do fim do título o nome do site (" - YouTube", " / X", " | Rumble"), mas só quando
+// ele bate com o endereço da página: "Aula 3 - Introdução" fica inteiro.
+function stripSiteName(title, url) {
+  const m = (title || "").match(/^(.*\S)\s+[-|–—/•·]\s+([^-|–—/•·]{1,40})$/);
+  if (!m) return title;
+  const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const host = hostOf(url).split(".");
+  const brand = norm(host.length > 1 ? host[host.length - 2] : host[0]);
+  const tail = norm(m[2]);
+  const same = tail === brand || (tail.length >= 3 && (tail.startsWith(brand) || brand.startsWith(tail)));
+  return same ? m[1].trim() : title;
+}
+
 // O título da aba diz só o nome do site ("Brighteon", "Gab", "Explorar")?
 function genericTitle(title, url) {
   const t = (title || "").toLowerCase().replace(/[^a-z0-9à-ú]+/g, "");
@@ -309,7 +322,8 @@ async function loadPageVideos() {
   };
   const pageUrl = (scan && scan.url) || tab.url;
   // "(10) Vídeo - YouTube": tira o contador de notificações do começo e o nome do site do fim.
-  let title = ((scan && scan.title) || tab.title || "").replace(/^\s*\(\d+\+?\)\s*/, "").replace(/\s+[-|–]\s+[^-|–]{2,40}$/, "").trim();
+  let title = ((scan && scan.title) || tab.title || "").replace(/^\s*\(\d+\+?\)\s*/, "").trim();
+  title = stripSiteName(title, pageUrl);
   if (genericTitle(title, pageUrl) && scan) {
     const alt = [scan.heading, scan.og].find((t) => t && !genericTitle(t, pageUrl));
     if (alt) title = alt;
@@ -507,17 +521,25 @@ $("#videoContainer").addEventListener("change", (e) => chrome.storage.local.set(
 $("#duplicates").addEventListener("change", (e) => chrome.storage.local.set({ duplicates: e.target.value }));
 
 // ---------------- downloads ----------------
+// Lote de "Vídeos nesta página" (itens "plain") fala em vídeos; lote de curso fala em aulas.
+const isPageJob = (j) => (j.items || []).length > 0 && j.items.every((i) => i.plain);
+
 function statusText(j) {
   const n = j.total || (j.items || []).length;
+  const page = isPageJob(j);
   switch (j.status) {
     case "waiting":
       return "Aguardando você escolher a pasta…";
     case "downloading": {
-      if (j.stage === "converting") return `Aula ${j.item || 1} de ${n} · convertendo…`;
-      return `Aula ${j.item || 1} de ${n} · ${Math.round(j.percent || 0)}%` + (j.current ? ` · ${j.current}` : "");
+      // Um vídeo só: sem "1 de 1" e sem repetir o título, que já está na linha de cima.
+      const planB = /\(plano B\)$/.test(j.current || "") ? " · plano B" : "";
+      if (n <= 1) return (j.stage === "converting" ? "Convertendo…" : `Baixando · ${Math.round(j.percent || 0)}%`) + planB;
+      const pos = `${page ? "Vídeo" : "Aula"} ${j.item || 1} de ${n}`;
+      if (j.stage === "converting") return `${pos} · convertendo…`;
+      return `${pos} · ${Math.round(j.percent || 0)}%` + (j.current ? ` · ${j.current}` : "");
     }
     case "done": {
-      const parts = [plural(j.count || 0, "baixada", "baixadas")];
+      const parts = [page ? plural(j.count || 0, "baixado", "baixados") : plural(j.count || 0, "baixada", "baixadas")];
       if (j.existed) parts.push(`${j.existed} já existia${j.existed === 1 ? "" : "m"}`);
       if (j.failed) parts.push(`${j.failed} com erro`);
       return "Concluído · " + parts.join(" · ");
@@ -552,7 +574,7 @@ async function renderJobs() {
     }
     if (j.status === "done" && j.failures && j.failures.length) {
       const d = el("details");
-      d.append(el("summary", "", "Aulas com erro"));
+      d.append(el("summary", "", isPageJob(j) ? "Vídeos com erro" : "Aulas com erro"));
       const fl = el("ul", "fails");
       for (const f of j.failures) fl.append(el("li", "", `${f.title}: ${f.error}`));
       d.append(fl);
