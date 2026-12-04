@@ -1,4 +1,4 @@
-// StashAll — observador para plataformas Docebo (ex.: Bentley Learn). Roda NO CONTEXTO DA PÁGINA.
+// StashAll — observador para plataformas Docebo. Roda NO CONTEXTO DA PÁGINA.
 //
 // A Docebo não põe os vídeos na página: cada aula só revela o seu vídeo quando é aberta, numa
 // resposta da própria API (/learn/v1/lo/<id>/play). Este script apenas OLHA as respostas que a

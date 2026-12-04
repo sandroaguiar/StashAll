@@ -19,19 +19,20 @@ Quando o yt-dlp conhece o site (YouTube, Rumble, Odysee, TikTok, Gab, BitChute�
 
 Marque e clique em **Baixar selecionados**. O vídeo vai para a pasta escolhida com o nome da página: `Título [720p].mp4`. Se o vídeo não aparecer, dê play nele e clique em **Procurar de novo**. Se a página usa DRM, o popup avisa: esse vídeo não pode ser baixado.
 
-## Cursos: plataformas suportadas
+## Cursos: dois tipos de plataforma
 
-Dependendo da plataforma, o comportamento pode variar:
+O StashAll reconhece dois jeitos de as plataformas de curso entregarem as aulas. Cada plataforma atendida tem um leitor próprio em `extension/sites/`, ativado só no endereço dela (veja `content_scripts` no `manifest.json`).
 
-**Por módulo**: o popup mostra todos os módulos do curso; marque e baixe. Vídeos no Bunny Stream. 
+| Tipo | Como a plataforma entrega as aulas | Como o StashAll baixa |
+| --- | --- | --- |
+| **Curso com vídeos no Bunny Stream** | A página de qualquer aula já traz o curso inteiro num bloco de dados: módulos, aulas e o endereço de cada vídeo. | **Por módulo**: o popup lista todos os módulos com o número de aulas; marque e baixe. Nada precisa ser aberto. |
+| **Plataforma Docebo** | O vídeo de cada aula só aparece quando a aula é aberta, e o link expira em algumas horas. | **Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista). Com legenda. |
 
-**Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista do popup). Com legenda. 
-
-Outras plataformas podem ser acrescentadas: cada uma tem um leitor próprio em `extension/sites/`.
+Para atender outra plataforma basta acrescentar um leitor em `extension/sites/`.
 
 O StashAll **não pede usuário nem senha**: ele trabalha dentro do navegador em que você já está logado e só usa o que a página do curso já mostra para você.
 
-## O que ele faz
+## Cursos com vídeos no Bunny Stream (por módulo)
 
 - Abra uma aula de um curso suportado e clique no ícone do StashAll: o popup mostra o **curso e os módulos**, com o número de aulas de cada um.
 - Marque os módulos (ou **Marcar todos**) e clique em **Baixar selecionados**.
@@ -46,14 +47,14 @@ O StashAll **não pede usuário nem senha**: ele trabalha dentro do navegador em
       …
   ```
 
-- **Resolução** (melhor disponível até 360p) e **formato** (MP4, MKV, WEBM, AVI) escolhidos no popup.
+- **Resolução** (da melhor disponível até 360p) e **formato** (MP4, MKV, WEBM, AVI) escolhidos no popup.
 - **Aula já baixada**: manter a existente (dá para interromper e continuar depois), substituir, ou salvar como cópia `nome (2)`.
 - Uma aula com erro não interrompe as outras; no fim, **Tentar as que faltam** baixa só as que falharam.
 - Andamento no popup ("Aula 3 de 9 · 42% · título"), cancelar, abrir a pasta, e atualização do yt-dlp com um clique.
 
 Use o StashAll só com cursos que você tem direito de acessar, para estudo pessoal, e respeite os termos de uso de cada plataforma. Vídeos protegidos por DRM não podem ser baixados, e o StashAll não tenta contornar essa proteção.
 
-## Modo captura (plataformas Docebo)
+## Plataformas Docebo (curso inteiro ou captura)
 
 A Docebo só revela o vídeo de uma aula quando ela é aberta. Por isso:
 
@@ -68,7 +69,7 @@ Os links dos vídeos **expiram em algumas horas**: baixe logo depois de capturar
 ## Como funciona
 
 1. **Leitores dos sites** (`extension/sites/`):
-   - `Bunny.js`: a página de qualquer aula traz o curso inteiro num bloco de dados (`courseData`: módulos → aulas → endereço do vídeo no Bunny). O leitor extrai essa lista, sem clicar em nada.
+   - `bunny-course.js`: lê o bloco de dados do curso (`courseData`: módulos → aulas → endereço do vídeo no Bunny) que vem na própria página da aula, sem clicar em nada.
    - `docebo-capture.js` + `docebo.js`: observam as respostas que a página da Docebo já recebe (o curso e o `/play` de cada aula aberta) e guardam o vídeo e a legenda. Não fazem pedidos próprios e não usam credenciais.
 2. **Vídeos nesta página**: o fundo da extensão anota as respostas de vídeo que cada aba recebe (`webRequest`, só leitura), e o popup procura vídeos e players na página aberta (`scripting`).
 3. **Helper** (`host\host.py`), registrado no Windows como *native messaging host* (`com.stashall.host`): recebe a lista e roda o yt-dlp aula por aula, com `--referer` do site (o player do Bunny só atende pedidos vindos do próprio curso).
@@ -108,8 +109,8 @@ O StashAll e o StashBR têm IDs e helpers próprios e podem ficar instalados jun
 | --- | --- |
 | Bolinha vermelha, "Helper inacessível" | Rode o `setup.bat` de novo. |
 | "Abra uma aula de um curso…" com a aula aberta | Recarregue a página (F5): a extensão só lê páginas abertas depois de instalada. |
-| Bentley: aulas sem número ou "Curso 4231" | Recarregue a página do curso (F5) antes de abrir as aulas. |
-| Bentley: erro 403 numa aula capturada | O link expirou: abra a aula de novo e baixe outra vez. |
+| Docebo: aulas sem número ou "Curso 1234" | Recarregue a página do curso (F5) antes de abrir as aulas. |
+| Docebo: erro 403 numa aula capturada | O link expirou: abra a aula de novo e baixe outra vez. |
 | Erro 403 numa aula | Atualize o yt-dlp pelo popup e use **Tentar as que faltam**. |
 | Outro problema | Veja o registro do último lote em `%TEMP%\stashall-last-download.log`. |
 

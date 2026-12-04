@@ -1,11 +1,11 @@
-// StashAll — leitor de cursos da Jornadahub (ead.jornadahub.com.br).
+// StashAll — leitor de cursos em Next.js com vídeos no Bunny Stream (o curso inteiro vem num bloco "courseData" da página).
 //
 // A página de qualquer aula traz o curso inteiro num bloco de dados do Next.js
 // ("courseData": módulos → aulas → video_url do player Bunny). Este script lê esse bloco
 // e responde ao popup com a lista pronta para baixar.
 (() => {
-  if (window.__stashallJornadahub) return;
-  window.__stashallJornadahub = true;
+  if (window.__stashallBunnyCourse) return;
+  window.__stashallBunnyCourse = true;
 
   // Junta o texto dos blocos self.__next_f.push([1,"..."]) de um HTML ou da página atual.
   function rscFromScripts(texts) {

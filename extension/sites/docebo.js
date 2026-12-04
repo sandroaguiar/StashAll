@@ -1,4 +1,4 @@
-// StashAll — ponte para plataformas Docebo (ex.: Bentley Learn). Roda no contexto da extensão.
+// StashAll — ponte para plataformas Docebo. Roda no contexto da extensão.
 //
 // 1. Captura: recebe do observador (docebo-capture.js) o curso e cada aula aberta e guarda a aula
 //    na lista de capturas da extensão.

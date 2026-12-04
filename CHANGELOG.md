@@ -6,6 +6,7 @@ Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](
 
 ### Alterado
 - **Progresso de um vídeo só**: em vez de "Aula 1 de 1 · 37% · título", aparece só "Baixando · 37%" (o título já está na linha de cima). Nos lotes de "Vídeos nesta página" o contador diz "Vídeo 2 de 3", e o resultado "1 baixado"; "Aula" fica para os cursos.
+- O leitor de cursos com vídeos no Bunny Stream passou a se chamar `sites/bunny-course.js`, e o README descreve as plataformas pelo tipo (Bunny Stream, Docebo).
 - **Nome do site no fim do título**: sai também com "/" (o X mostra `… / X`), mas só quando bate com o endereço da página. Um título como "Aula 3 - Introdução" fica inteiro.
 
 ## [0.5.3] - 2026-12-04

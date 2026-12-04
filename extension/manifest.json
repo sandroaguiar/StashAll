@@ -27,7 +27,7 @@
         "*://ead.jornadahub.com.br/*"
       ],
       "js": [
-        "sites/jornadahub.js"
+        "sites/bunny-course.js"
       ],
       "run_at": "document_idle"
     },

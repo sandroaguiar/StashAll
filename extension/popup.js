@@ -114,7 +114,7 @@ $("#downloadBtn").addEventListener("click", async () => {
   refreshDownloadButton();
 });
 
-// ---------------- aulas capturadas (Docebo / Bentley Learn) ----------------
+// ---------------- aulas capturadas (plataformas Docebo) ----------------
 let capture = null; // { site, host, course: {id, title}, total, referer }
 
 function ago(ts) {
