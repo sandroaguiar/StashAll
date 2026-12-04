@@ -216,6 +216,20 @@ const PLAYERS = [
   [/streamable\.com/i, "Streamable"],
   [/vidyard\.com/i, "Vidyard"],
 ];
+// Sites com extrator próprio no yt-dlp (o nome é só para a mensagem do popup).
+const KNOWN_SITES = [
+  [/^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i, "Youtube"],
+  [/^https?:\/\/([\w-]+\.)*vimeo\.com\//i, "Vimeo"],
+  [/^https?:\/\/([\w-]+\.)*rumble\.com\//i, "Rumble"],
+  [/^https?:\/\/([\w-]+\.)*odysee\.com\//i, "LBRY"],
+  [/^https?:\/\/([\w-]+\.)*bitchute\.com\//i, "BitChute"],
+  [/^https?:\/\/([\w-]+\.)*tiktok\.com\//i, "TikTok"],
+  [/^https?:\/\/([\w-]+\.)*dailymotion\.com\//i, "Dailymotion"],
+  [/^https?:\/\/([\w-]+\.)*twitch\.tv\//i, "Twitch"],
+  [/^https?:\/\/([\w-]+\.)*(twitter|x)\.com\/[^/]+\/status\//i, "Twitter"],
+  [/^https?:\/\/([\w-]+\.)*instagram\.com\/(p|reel|tv)\//i, "Instagram"],
+  [/^https?:\/\/([\w-]+\.)*facebook\.com\/.*(videos?|watch|reel)/i, "Facebook"],
+];
 let pageInfo = null; // { tabId, url, title, items: [{url, kind, label, size, score}], site, showAll }
 const MAIN_LIMIT = 5; // quantos vídeos aparecem antes de "Mostrar mais"
 
@@ -331,12 +345,22 @@ async function loadPageVideos() {
   const page = { url: pageUrl, kind: "PÁGINA", label: "A página inteira (pelo yt-dlp)", score: 100, page: true };
   pageInfo = { tabId: tab.id, url: pageUrl, title, items: [page, ...items], drm: scan && scan.drm, site: "checking", showAll: false, touched: false };
   renderPageVideos();
-  const r = await send({ type: "siteCheck", url: pageUrl });
+  // Sites que o yt-dlp sabidamente conhece: resposta na hora, sem perguntar ao helper.
+  const fast = KNOWN_SITES.find(([re]) => re.test(pageUrl));
+  const r = fast ? { extractor: fast[1] } : await send({ type: "siteCheck", url: pageUrl });
   if (!pageInfo || pageInfo.url !== pageUrl) return;
   const ex = (r && r.extractor) || "";
-  pageInfo.site = !ex ? "unknown" : /^generic$/i.test(ex) ? "generic" : "known";
+  // Erro na verificação (tempo esgotado, rede, login) não quer dizer "não conhece".
+  pageInfo.site = ex ? (/^generic$/i.test(ex) ? "generic" : "known") : r && r.error ? "unverified" : "unknown";
   pageInfo.extractor = ex;
-  if (pageInfo.site !== "known") {
+  if (pageInfo.site === "unverified") {
+    // Na dúvida, a página fica logo abaixo do melhor vídeo visto na rede (ou no topo, se não houver).
+    const rest = pageInfo.items.filter((i) => !i.page);
+    const k = rest.findIndex((i) => i.score < 50);
+    const at = rest.some((i) => i.score >= 50) ? (k < 0 ? rest.length : k) : 0;
+    rest.splice(at, 0, page);
+    pageInfo.items = rest;
+  } else if (pageInfo.site !== "known") {
     // Sem extrator próprio: a página vai para o fim, e os vídeos vistos na rede sobem.
     pageInfo.items = [...pageInfo.items.filter((i) => !i.page), page];
   }
@@ -348,6 +372,7 @@ function pageTagFor(it) {
   if (pageInfo.site === "checking") return ["verificando…", "tag"];
   if (pageInfo.site === "known") return ["recomendado", "tag ok"];
   if (pageInfo.site === "generic") return ["talvez", "tag"];
+  if (pageInfo.site === "unverified") return ["não verificado", "tag"];
   return ["não reconhecida", "tag bad"];
 }
 
@@ -360,7 +385,7 @@ function renderPageVideos() {
   // Marca sozinho o melhor candidato enquanto você ainda não mexeu na lista.
   if (pageInfo && !pageInfo.touched && pageInfo.site !== "checking") {
     checked.clear();
-    const best = pageInfo.site === "known" ? all.find((i) => i.page) : all.find((i) => !i.page && i.score >= 50) || (pageInfo.site === "generic" ? all.find((i) => i.page) : null);
+    const best = pageInfo.site === "known" ? all.find((i) => i.page) : all.find((i) => !i.page && i.score >= 50) || (pageInfo.site !== "unknown" ? all.find((i) => i.page) : null);
     if (best) checked.add(best.url);
     pageInfo.checked = [...checked];
   }
@@ -371,6 +396,7 @@ function renderPageVideos() {
     text = found ? `${plural(found, "vídeo encontrado", "vídeos encontrados")} em ${hostOf(pageInfo.url)}.` : "Nenhum vídeo visto na rede ainda.";
     if (pageInfo.site === "known") text += ` O yt-dlp conhece este site (${pageInfo.extractor}).`;
     else if (pageInfo.site === "unknown") text += " O yt-dlp não reconhece este endereço: use um vídeo da lista.";
+    else if (pageInfo.site === "unverified") text += " Não deu para confirmar se o yt-dlp conhece este site; a página inteira pode funcionar.";
   }
   $("#pageMsg").textContent = text;
   const visible = pageInfo && !pageInfo.showAll ? all.slice(0, MAIN_LIMIT + 1) : all;

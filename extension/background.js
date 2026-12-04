@@ -173,7 +173,7 @@ async function siteCheck(url) {
   if (cached && Date.now() - cached.ts < 6 * 3600 * 1000) return cached;
   const r = await oneShot({ action: "siteCheck", url });
   if (!r || r.type !== "site") return { extractor: "", error: (r && r.error) || "sem resposta" };
-  const val = { extractor: r.extractor || "", ts: Date.now() };
+  const val = { extractor: r.extractor || "", error: r.error || "", ts: Date.now() };
   if (!r.error) await mediaStore.set({ [key]: val }); // um tempo esgotado pode ser só a rede: tenta de novo depois
 
   return val;

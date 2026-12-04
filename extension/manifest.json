@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "StashAll",
-  "version": "0.5.1",
-  "description": "Baixe as aulas dos seus cursos online por módulo, na resolução e no formato escolhidos, via yt-dlp. Derivado do StashBR.",
+  "version": "0.5.2",
+  "description": "Baixe vídeos de qualquer página e as aulas dos seus cursos online, na resolução e no formato escolhidos, via yt-dlp. Derivado do StashBR.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlFfFSn4n8OEmtZf05AQGGC2mfKiuisJdvP0Z+KT09T0E1GfkfDBKhozSvsY70lIW6QFlFfnbb9g+ibSIbrBeJ1EXsIMQNqFQQvhppDtXQs/Y990Oa978dgy7qe4Rsqoi0UsrX9ZRZ/WkDl9R/GJyZ4i4ueXumMXi0ajuoYdnb93Gpf3dAqh6Isd/4v7KwS2uJpR+AvfQfXSbUC/a6XuqOQ0m9mOynIlGA6g/AnTN1NUsNpz/6j+J4TFZyXYHpcDmnhOSKiI3S37p6Krdx7iUjZb7FXNtLGDaZM6xLVs9B33QoNtCVSZUQ9US/XNRfdwBBoKStPjuHYgxL1hKmkd4RwIDAQAB",
   "permissions": [
     "nativeMessaging",

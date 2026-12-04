@@ -2,6 +2,17 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.2] - 2026-12-04
+
+### Corrigido
+- **YouTube aparecia como "não reconhecida" no Firefox.** A verificação do site pode demorar ou falhar (tempo esgotado, rede, pedido de login) e isso era tratado como "o yt-dlp não conhece". Agora:
+  - sites conhecidos (YouTube, Vimeo, Rumble, Odysee, BitChute, TikTok, Dailymotion, Twitch, X/Twitter, Instagram, Facebook) são reconhecidos na hora, sem consultar o helper;
+  - "não reconhecida" só aparece quando o yt-dlp responde "Unsupported URL"; outras falhas mostram **não verificado**, e a página continua na lista como opção;
+  - o tempo da verificação subiu para 60 s, e o resultado da última consulta fica em `%TEMP%\stashall-site-check.log`.
+
+### Alterado
+- Descrição da extensão: "Baixe vídeos de qualquer página e as aulas dos seus cursos online…".
+
 ## [0.5.1] - 2026-12-04
 
 ### Corrigido

@@ -471,33 +471,53 @@ def probe(msg, folder, tempdir):
     return to_int(w), to_int(h), ext
 
 
+SITE_LOG = os.path.join(os.path.dirname(LOG), "stashall-site-check.log")
+
+
 def site_check(url):
     """Does yt-dlp know this site? Asks only for the extractor name (nothing is downloaded).
 
     Returns {"extractor": "Youtube"} for a site with its own extractor, "Generic" when yt-dlp
     would only search the page for a video, or "" when it can't get anything from the address.
+    "error" is set when the check itself could not finish (timeout, yt-dlp missing): then the
+    answer is unknown, not "no". The last check is written to %TEMP%\\stashall-site-check.log.
     """
+    def done(extractor, error="", out=""):
+        try:
+            with open(SITE_LOG, "w", encoding="utf-8") as f:
+                f.write("URL: %s\nEXTRACTOR: %s\nERROR: %s\n\n%s\n" % (url, extractor, error, (out or "")[-3000:]))
+        except OSError:
+            pass
+        return {"type": "site", "extractor": extractor, "url": url, "error": error}
+
     if not YTDLP or not url:
-        return {"type": "site", "extractor": "", "url": url}
+        return done("", "yt-dlp não encontrado" if not YTDLP else "sem endereço")
     args = [YTDLP, "--simulate", "--no-playlist", "--playlist-items", "1", "--no-warnings",
-            "--ignore-no-formats-error", "--encoding", "utf-8", "--print", "SQX %(extractor_key)s", url]
+            "--ignore-no-formats-error", "--socket-timeout", "15", "--encoding", "utf-8",
+            "--print", "SQX %(extractor_key)s", url]
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     try:
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                 creationflags=CREATE_NO_WINDOW, text=True, encoding="utf-8", errors="replace", env=env)
     except Exception as e:
-        return {"type": "site", "extractor": "", "url": url, "error": str(e)}
+        return done("", str(e))
     try:
-        out, _ = proc.communicate(timeout=30)
+        out, _ = proc.communicate(timeout=60)
     except subprocess.TimeoutExpired:
         kill_tree(proc)
         try:
             proc.communicate(timeout=5)
         except Exception:
             pass
-        return {"type": "site", "extractor": "", "url": url, "error": "timeout"}
+        return done("", "timeout")
     m = re.search(r"SQX (\S+)", out or "")
-    return {"type": "site", "extractor": m.group(1) if m and m.group(1) != "NA" else "", "url": url}
+    if m and m.group(1) != "NA":
+        return done(m.group(1), "", out)
+    # yt-dlp answered, but with an error: "Unsupported URL" means it really doesn't know the
+    # address; anything else (sign-in, network, a site change) leaves the question open.
+    if re.search(r"Unsupported URL", out or "", re.I):
+        return done("", "", out)
+    return done("", "falhou", out)
 
 
 def res_label(w, h):
