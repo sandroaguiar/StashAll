@@ -21,7 +21,7 @@ Marque e clique em **Baixar selecionados**. O vídeo vai para a pasta escolhida 
 
 ## Cursos: plataformas suportadas
 
-Dependendo da plataforma, o comportamento pode veriar:
+Dependendo da plataforma, o comportamento pode variar:
 
 **Por módulo**: o popup mostra todos os módulos do curso; marque e baixe. Vídeos no Bunny Stream. 
 
