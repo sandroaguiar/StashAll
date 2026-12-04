@@ -55,14 +55,14 @@ Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](
 ## [0.3.0] - 2026-12-04
 
 ### Adicionado
-- **Bentley Learn: "Capturar e baixar o curso inteiro".** O StashAll abre as aulas de vídeo do curso uma a uma na aba atual, clica em "Start/Resume training" (o clique que faz a Docebo pedir o vídeo), espera a captura e passa para a próxima; no fim, baixa tudo num lote. Aulas capturadas nas últimas 2 horas são reaproveitadas; PDFs e testes são pulados; **Parar** interrompe. O popup mostra "Capturando aula 3 de 9…".
+- **Docebo: "Capturar e baixar o curso inteiro".** O StashAll abre as aulas de vídeo do curso uma a uma na aba atual, clica em "Start/Resume training" (o clique que faz a Docebo pedir o vídeo), espera a captura e passa para a próxima; no fim, baixa tudo num lote. Aulas capturadas nas últimas 2 horas são reaproveitadas; PDFs e testes são pulados; **Parar** interrompe. O popup mostra "Capturando aula 3 de 9…".
 - O observador da Docebo também guarda o endereço (`slug_name`) e o tipo de cada aula.
 - A captura manual (abrir as aulas e clicar em **Baixar capturadas**) continua disponível.
 
 ## [0.2.0] - 2026-12-04
 
 ### Adicionado
-- **Bentley Learn (`learning.bentley.com`, plataforma Docebo) no modo captura**: cada aula aberta entra na lista "Aulas capturadas: N de M" do popup, na ordem do curso, com a hora da captura; **Baixar capturadas** baixa todas para `Curso\NN - Aula [1080p].mp4`.
+- **Plataformas Docebo no modo captura**: cada aula aberta entra na lista "Aulas capturadas: N de M" do popup, na ordem do curso, com a hora da captura; **Baixar capturadas** baixa todas para `Curso\NN - Aula [1080p].mp4`.
 - Observador de páginas Docebo (`sites/docebo-capture.js`, no contexto da página): lê as respostas que a página já recebe (`/learn/v1/courses/<id>`: nome e ordem; `/learn/v1/lo/<id>/play`: vídeo HLS/MP4 e legendas). Sem pedidos próprios e sem credenciais.
 - **Legendas**: baixadas ao lado do vídeo com o mesmo nome (`… [1080p].en.vtt`), inclusive nas cópias `(2)`.
 - Lotes sem módulos salvam as aulas direto na pasta do curso.
@@ -76,7 +76,7 @@ Primeira versão, derivada do [StashBR 3.0.0](https://github.com/sandroaguiar/St
 
 ### Adicionado
 - **Download de cursos por módulo**: o popup mostra o curso aberto na aba, com os módulos e o número de aulas; marque os módulos e clique em **Baixar selecionados**.
-- **Leitor da Jornadahub** (`ead.jornadahub.com.br`, vídeos no Bunny Stream): lê a lista completa de módulos e aulas do bloco `courseData` da própria página, sem clicar em nada. Se a página foi trocada sem recarregar, lê de novo a página atual.
+- **Leitor de cursos com vídeos no Bunny Stream**: lê a lista completa de módulos e aulas do bloco `courseData` da própria página, sem clicar em nada. Se a página foi trocada sem recarregar, lê de novo a página atual.
 - **Download em lote no helper** (ação `batch`): uma aula de cada vez, com `--referer` do site, salvas em `Curso\NN - Módulo\NN - Aula [720p].ext`. Caracteres que o Windows não aceita em nomes de arquivo são trocados (`01/12` vira `01-12`, `:` vira ` -`).
 - Antes de baixar cada aula, uma consulta rápida ao yt-dlp (sem baixar) informa a largura, a altura e a extensão do vídeo escolhido. Com isso o nome usa o **lado menor** da imagem (um vídeo vertical de 360×640 sai `[360p]`), e o StashAll confere sozinho se a aula **já foi baixada**: o yt-dlp pula arquivos existentes sem avisar quando usa `--print`, e a aula era contada como baixada.
 - Uma aula com erro não interrompe o lote; o resultado lista as aulas com erro, e **Tentar as que faltam** baixa só essas.
