@@ -308,7 +308,8 @@ async function loadPageVideos() {
     items.push(it);
   };
   const pageUrl = (scan && scan.url) || tab.url;
-  let title = ((scan && scan.title) || tab.title || "").replace(/\s+[-|–]\s+[^-|–]{2,40}$/, "").trim();
+  // "(10) Vídeo - YouTube": tira o contador de notificações do começo e o nome do site do fim.
+  let title = ((scan && scan.title) || tab.title || "").replace(/^\s*\(\d+\+?\)\s*/, "").replace(/\s+[-|–]\s+[^-|–]{2,40}$/, "").trim();
   if (genericTitle(title, pageUrl) && scan) {
     const alt = [scan.heading, scan.og].find((t) => t && !genericTitle(t, pageUrl));
     if (alt) title = alt;

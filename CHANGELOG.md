@@ -2,6 +2,11 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.3] - 2026-12-04
+
+### Corrigido
+- O contador de notificações que alguns sites põem no título da aba (o YouTube mostra "(10) Título") não vai mais para o nome do arquivo.
+
 ## [0.5.2] - 2026-12-04
 
 ### Corrigido
