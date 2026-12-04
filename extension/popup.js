@@ -1,0 +1,603 @@
+const $ = (s) => document.querySelector(s);
+const send = (m) => chrome.runtime.sendMessage(m);
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function btn(label, onClick, cls = "small") {
+  const b = el("button", cls, label);
+  b.addEventListener("click", onClick);
+  return b;
+}
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+function videoLabel(container, quality) {
+  return (container || "mp4").toUpperCase() + (quality && quality !== "best" ? " " + quality + "p" : "");
+}
+const VIDEO_NOTES = {
+  mp4: "H.264 + AAC (toca em qualquer lugar). Se o curso não tiver a resolução escolhida, vem a maior abaixo dela.",
+  mkv: "Melhor qualidade, sem conversão. Toca no VLC, mpv, MPC.",
+  webm: "VP9 + Opus. Bom para navegadores e VLC.",
+  avi: "AVI reconverte cada vídeo com o ffmpeg: é lento e perde um pouco de qualidade. Use só se algum aparelho exigir.",
+};
+
+// ---------------- curso nesta aba ----------------
+let course = null;
+
+function selectedLessons() {
+  if (!course) return [];
+  const items = [];
+  for (const m of course.modules) {
+    if (!document.getElementById("mod-" + m.n)?.checked) continue;
+    for (const l of m.lessons)
+      items.push({ url: l.url, course: course.course.title, module: m.title, moduleN: m.n, title: l.title, n: l.n });
+  }
+  return items;
+}
+
+function refreshDownloadButton() {
+  const n = selectedLessons().length;
+  const b = $("#downloadBtn");
+  b.disabled = n === 0;
+  b.textContent = n ? `Baixar selecionados (${plural(n, "aula", "aulas")})` : "Marque um ou mais módulos";
+  const boxes = [...document.querySelectorAll("#modules input")];
+  $("#checkAll").checked = boxes.length > 0 && boxes.every((c) => c.checked);
+  $("#checkAll").indeterminate = boxes.some((c) => c.checked) && !boxes.every((c) => c.checked);
+}
+
+function renderCourse(c) {
+  course = c;
+  $("#courseBox").hidden = false;
+  $("#courseMsg").hidden = true;
+  $("#courseSite").textContent = c.site;
+  $("#courseTitle").textContent = c.course.title;
+  $("#courseTitle").title = c.course.title;
+  const ul = $("#modules");
+  ul.textContent = "";
+  for (const m of c.modules) {
+    const li = el("li");
+    const lab = el("label");
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.id = "mod-" + m.n;
+    cb.addEventListener("change", refreshDownloadButton);
+    const t = el("span", "mt", `${String(m.n).padStart(2, "0")} · ${m.title}`);
+    t.title = m.lessons.map((l) => l.title).join("\n");
+    lab.append(cb, t, el("span", "cnt", plural(m.lessons.length, "aula", "aulas")));
+    li.append(lab);
+    ul.append(li);
+  }
+  refreshDownloadButton();
+}
+
+function courseMessage(text) {
+  course = null;
+  capture = null;
+  $("#courseBox").hidden = true;
+  $("#captureBox").hidden = true;
+  $("#courseMsg").hidden = false;
+  $("#courseMsg").textContent = text;
+}
+
+async function loadCourse() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return courseMessage("Nenhuma aba ativa.");
+  chrome.tabs.sendMessage(tab.id, { type: "stashallGetCourse" }, (res) => {
+    if (chrome.runtime.lastError || !res) {
+      // Não é um curso conhecido: o quadro de curso some e fica só "Vídeos nesta página".
+      $("#courseCard").hidden = true;
+      return;
+    }
+    if (res.error) return courseMessage(res.error);
+    if (res.mode === "capture") return renderCapture(res);
+    if (!res.modules || !res.modules.length) return courseMessage("Este curso não tem vídeos para baixar.");
+    renderCourse(res);
+  });
+}
+
+$("#checkAll").addEventListener("change", (e) => {
+  document.querySelectorAll("#modules input").forEach((c) => (c.checked = e.target.checked));
+  refreshDownloadButton();
+});
+
+$("#downloadBtn").addEventListener("click", async () => {
+  const items = selectedLessons();
+  if (!items.length) return;
+  const mods = course.modules.filter((m) => document.getElementById("mod-" + m.n)?.checked);
+  const title = `${course.course.title} · ` + (mods.length === course.modules.length ? "curso inteiro" : mods.length === 1 ? mods[0].title : plural(mods.length, "módulo", "módulos"));
+  $("#downloadBtn").disabled = true;
+  await send({ type: "batch", title, items, referer: course.referer });
+  document.querySelectorAll("#modules input").forEach((c) => (c.checked = false));
+  refreshDownloadButton();
+});
+
+// ---------------- aulas capturadas (Docebo / Bentley Learn) ----------------
+let capture = null; // { site, host, course: {id, title}, total, referer }
+
+function ago(ts) {
+  const min = Math.round((Date.now() - ts) / 60000);
+  if (min < 1) return "agora";
+  if (min < 60) return `há ${min} min`;
+  return `há ${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
+async function capturedLessons() {
+  if (!capture) return [];
+  const { captures = [] } = await chrome.storage.local.get("captures");
+  return captures
+    .filter((c) => c.host === capture.host && String(c.courseId) === String(capture.course.id))
+    .sort((a, b) => (a.n || 999) - (b.n || 999) || a.ts - b.ts);
+}
+
+async function renderCapture(res) {
+  if (res) capture = res;
+  if (!capture) return;
+  course = null;
+  $("#courseMsg").hidden = true;
+  $("#courseBox").hidden = true;
+  $("#captureBox").hidden = false;
+  $("#capSite").textContent = capture.site;
+  $("#capTitle").textContent = capture.course.title;
+  $("#capTitle").title = capture.course.title;
+  const list = await capturedLessons();
+  $("#capCount").textContent = capture.total
+    ? `Aulas capturadas: ${list.length} de ${capture.total}`
+    : `Aulas capturadas: ${list.length}` + (list.length ? "" : " (recarregue a página da aula com F5 antes de abrir as aulas, para o StashAll saber a ordem delas)");
+  const ul = $("#captured");
+  ul.textContent = "";
+  ul.hidden = !list.length;
+  for (const c of list) {
+    const li = el("li", Date.now() - c.ts > 3 * 3600 * 1000 ? "old" : "");
+    li.append(el("span", "mt", `${c.n ? String(c.n).padStart(2, "0") + " · " : ""}${c.title}`), el("span", "age", ago(c.ts)));
+    li.title = c.subtitles && c.subtitles.length ? "Com legenda: " + c.subtitles.map((s) => s.label || s.lang).join(", ") : "";
+    ul.append(li);
+  }
+  const b = $("#capDownload");
+  b.disabled = !list.length;
+  b.textContent = list.length ? `Baixar capturadas (${plural(list.length, "aula", "aulas")})` : "Abra uma aula para capturá-la";
+
+  // Captura automática do curso inteiro
+  const { stashallAuto: st } = await chrome.storage.local.get("stashallAuto");
+  const running = st && st.host === capture.host && String(st.courseId) === String(capture.course.id);
+  $("#autoRun").hidden = !running;
+  $("#autoBox").hidden = !!running;
+  if (running) {
+    const cur = Math.min(st.index + 1, st.queue.length);
+    $("#autoText").textContent = `Capturando aula ${cur} de ${st.queue.length}` + (st.skipped ? ` (${st.skipped} já capturadas)` : "") + "…";
+  } else {
+    $("#autoStart").disabled = !capture.known;
+    $("#autoStart").textContent = capture.total ? `Capturar e baixar o curso inteiro (${plural(capture.total, "aula", "aulas")})` : "Capturar e baixar o curso inteiro";
+  }
+}
+
+$("#autoStart").addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return;
+  $("#autoStart").disabled = true;
+  chrome.tabs.sendMessage(tab.id, { type: "stashallAutoStart" }, (res) => {
+    if (chrome.runtime.lastError || !res) return courseMessage("Não consegui falar com a página. Recarregue-a (F5) e tente de novo.");
+    if (res.error) {
+      $("#capCount").textContent = res.error;
+      $("#autoStart").disabled = false;
+    }
+  });
+});
+$("#autoStop").addEventListener("click", () => chrome.storage.local.remove("stashallAuto"));
+
+$("#capDownload").addEventListener("click", async () => {
+  const list = await capturedLessons();
+  if (!list.length) return;
+  const items = list.map((c, i) => ({
+    url: c.url, course: c.course, module: "", moduleN: 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
+  }));
+  $("#capDownload").disabled = true;
+  await send({ type: "batch", title: `${capture.course.title} · ${plural(items.length, "aula", "aulas")}`, items, referer: capture.referer });
+});
+$("#capClear").addEventListener("click", async () => {
+  if (!capture) return;
+  await send({ type: "clearCaptures", host: capture.host, courseId: capture.course.id });
+});
+
+// ---------------- vídeos nesta página (qualquer site) ----------------
+const PLAYERS = [
+  [/youtube(-nocookie)?\.com\/embed\/|youtube\.com\/watch|youtu\.be\//i, "YouTube"],
+  [/player\.vimeo\.com\/video\/|vimeo\.com\/\d+/i, "Vimeo"],
+  [/iframe\.mediadelivery\.net\/embed\//i, "Bunny"],
+  [/player(-vz-[\w-]+)?\.tv\.pandavideo\.com\.br|pandavideo/i, "Panda"],
+  [/fast\.wistia\.(net|com)|wistia\.com\/medias/i, "Wistia"],
+  [/jwplayer|jwplatform|cdn\.jwplayer/i, "JW Player"],
+  [/players\.brightcove\.net/i, "Brightcove"],
+  [/kaltura\.com/i, "Kaltura"],
+  [/loom\.com\/(embed|share)/i, "Loom"],
+  [/dailymotion\.com\/(embed|video)|dai\.ly/i, "Dailymotion"],
+  [/streamable\.com/i, "Streamable"],
+  [/vidyard\.com/i, "Vidyard"],
+];
+let pageInfo = null; // { tabId, url, title, items: [{url, kind, label, size, score}], site, showAll }
+const MAIN_LIMIT = 5; // quantos vídeos aparecem antes de "Mostrar mais"
+
+// Roda DENTRO da página: vídeos, players embutidos e sinal de DRM.
+function scanPage() {
+  const abs = (u) => { try { return new URL(u, location.href).href; } catch (_) { return ""; } };
+  const vids = [];
+  document.querySelectorAll("video, video source, audio").forEach((v) => {
+    const u = v.currentSrc || v.src || v.getAttribute("src") || "";
+    if (/^https?:/i.test(abs(u))) vids.push(abs(u));
+  });
+  const frames = [...document.querySelectorAll("iframe")].map((f) => abs(f.src || f.getAttribute("data-src") || "")).filter((u) => /^https?:/i.test(u));
+  const drm = [...document.querySelectorAll("video")].some((v) => !!v.mediaKeys);
+  // Nome do vídeo escrito na página (para sites cujo título da aba é só o nome do site):
+  // o título mais perto do vídeo que está na tela; senão o primeiro <h1>; senão o og:title.
+  const clean = (t) => (t || "").replace(/\s+/g, " ").trim();
+  const box = (e) => e.getBoundingClientRect();
+  const shown = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  const main = [...document.querySelectorAll("video")].map((v) => [v, box(v)]).filter(([, r]) => shown(r))
+    .sort((a, b) => (a[0].paused - b[0].paused) || b[1].width * b[1].height - a[1].width * a[1].height)[0];
+  const heads = [...document.querySelectorAll("h1, h2, h3")].map((h) => [clean(h.textContent), box(h)])
+    .filter(([t]) => t.length >= 6 && t.length <= 200);
+  let heading = "";
+  if (main) {
+    const c = [main[1].x + main[1].width / 2, main[1].y + main[1].height / 2];
+    const near = heads.filter(([, r]) => shown(r))
+      .map(([t, r]) => [t, Math.hypot(r.x + r.width / 2 - c[0], r.y + r.height / 2 - c[1])]).sort((a, b) => a[1] - b[1])[0];
+    if (near) heading = near[0];
+  }
+  if (!heading && heads.length) heading = heads[0][0];
+  const og = clean((document.querySelector('meta[property="og:title"]') || {}).content);
+  return { url: location.href, title: document.title || "", heading, og, vids, frames, drm };
+}
+
+// O título da aba diz só o nome do site ("Brighteon", "Gab", "Explorar")?
+function genericTitle(title, url) {
+  const t = (title || "").toLowerCase().replace(/[^a-z0-9à-ú]+/g, "");
+  if (t.length < 4) return true;
+  const host = hostOf(url).split(".");
+  const brand = (host.length > 1 ? host[host.length - 2] : host[0]).replace(/[^a-z0-9]/g, "");
+  return t === brand || /^(explorar|explore|home|início|inicio|shorts|watch|video|vídeo)$/.test(t);
+}
+
+function hostOf(u) {
+  try { return new URL(u).hostname.replace(/^www\./, ""); } catch (_) { return ""; }
+}
+function mb(size) {
+  return size >= 1073741824 ? (size / 1073741824).toFixed(1).replace(".", ",") + " GB" : Math.max(1, Math.round(size / 1048576)) + " MB";
+}
+// Pasta do endereço no servidor: as várias qualidades de um mesmo stream (master + variantes)
+// costumam morar juntas, então viram um item só.
+function streamGroup(u) {
+  try { const x = new URL(u); return x.host + x.pathname.replace(/\/[^/]*$/, ""); } catch (_) { return u; }
+}
+
+async function loadPageVideos() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const msg = $("#pageMsg");
+  if (!tab || !/^https?:/i.test(tab.url || "")) {
+    msg.textContent = "Abra uma página da web para procurar vídeos nela.";
+    return;
+  }
+  let scan = null;
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanPage });
+    scan = res && res.result;
+  } catch (_) {}
+  const net = (await send({ type: "pageMedia", tabId: tab.id })) || [];
+  const items = [];
+  const seen = new Set();
+  const groups = new Map();
+  const add = (it) => {
+    const k = it.url.split("#")[0];
+    if (!it.url || seen.has(k)) return;
+    seen.add(k);
+    items.push(it);
+  };
+  const pageUrl = (scan && scan.url) || tab.url;
+  let title = ((scan && scan.title) || tab.title || "").replace(/\s+[-|–]\s+[^-|–]{2,40}$/, "").trim();
+  if (genericTitle(title, pageUrl) && scan) {
+    const alt = [scan.heading, scan.og].find((t) => t && !genericTitle(t, pageUrl));
+    if (alt) title = alt;
+  }
+  title = title || hostOf(pageUrl);
+  if (scan) {
+    for (const f of scan.frames) {
+      const p = PLAYERS.find(([re]) => re.test(f));
+      if (p) add({ url: f, kind: p[1], label: "Player " + p[1], score: 90 });
+    }
+    for (const v of scan.vids) {
+      const ext = (v.match(/\.(\w{2,4})(\?|$)/) || [, "vídeo"])[1].toUpperCase();
+      add({ url: v, kind: ext === "M3U8" ? "HLS" : ext === "MPD" ? "DASH" : ext, label: "Vídeo da página", score: 80 });
+    }
+  }
+  for (const m of net) {
+    if (m.kind === "HLS" || m.kind === "DASH") {
+      const g = streamGroup(m.url);
+      if (groups.has(g)) { groups.get(g).variants++; continue; } // outra qualidade do mesmo stream
+      const it = { url: m.url, kind: m.kind, label: "Stream " + m.kind, score: 60, variants: 1 };
+      groups.set(g, it);
+      add(it);
+    } else {
+      const size = m.size || 0;
+      // Arquivo grande = provavelmente o vídeo principal; pequeno = prévia ou anúncio.
+      const score = size >= 20 * 1048576 ? 70 : size >= 3 * 1048576 ? 50 : size ? 10 : 30;
+      add({ url: m.url, kind: m.kind, label: "Arquivo " + m.kind + (size ? " · " + mb(size) : ""), size, score });
+    }
+  }
+  for (const it of items) if (it.variants > 1) it.label += ` · ${it.variants} qualidades`;
+  items.sort((a, b) => b.score - a.score || (b.size || 0) - (a.size || 0));
+  // A própria página: o yt-dlp reconhece mais de mil sites pelo endereço. Fica no topo até
+  // sabermos se ele conhece este site.
+  const page = { url: pageUrl, kind: "PÁGINA", label: "A página inteira (pelo yt-dlp)", score: 100, page: true };
+  pageInfo = { tabId: tab.id, url: pageUrl, title, items: [page, ...items], drm: scan && scan.drm, site: "checking", showAll: false, touched: false };
+  renderPageVideos();
+  const r = await send({ type: "siteCheck", url: pageUrl });
+  if (!pageInfo || pageInfo.url !== pageUrl) return;
+  const ex = (r && r.extractor) || "";
+  pageInfo.site = !ex ? "unknown" : /^generic$/i.test(ex) ? "generic" : "known";
+  pageInfo.extractor = ex;
+  if (pageInfo.site !== "known") {
+    // Sem extrator próprio: a página vai para o fim, e os vídeos vistos na rede sobem.
+    pageInfo.items = [...pageInfo.items.filter((i) => !i.page), page];
+  }
+  renderPageVideos();
+}
+
+function pageTagFor(it) {
+  if (!it.page || !pageInfo) return null;
+  if (pageInfo.site === "checking") return ["verificando…", "tag"];
+  if (pageInfo.site === "known") return ["recomendado", "tag ok"];
+  if (pageInfo.site === "generic") return ["talvez", "tag"];
+  return ["não reconhecida", "tag bad"];
+}
+
+function renderPageVideos() {
+  const ul = $("#pageList");
+  ul.textContent = "";
+  const all = pageInfo ? pageInfo.items : [];
+  const found = all.filter((i) => !i.page).length;
+  const checked = new Set(pageInfo ? pageInfo.checked || [] : []);
+  // Marca sozinho o melhor candidato enquanto você ainda não mexeu na lista.
+  if (pageInfo && !pageInfo.touched && pageInfo.site !== "checking") {
+    checked.clear();
+    const best = pageInfo.site === "known" ? all.find((i) => i.page) : all.find((i) => !i.page && i.score >= 50) || (pageInfo.site === "generic" ? all.find((i) => i.page) : null);
+    if (best) checked.add(best.url);
+    pageInfo.checked = [...checked];
+  }
+  $("#pageMsg").className = "note" + (pageInfo && pageInfo.drm ? " err" : "");
+  let text = "";
+  if (pageInfo && pageInfo.drm) text = "Esta página usa proteção DRM no vídeo: ele não pode ser baixado.";
+  else if (pageInfo) {
+    text = found ? `${plural(found, "vídeo encontrado", "vídeos encontrados")} em ${hostOf(pageInfo.url)}.` : "Nenhum vídeo visto na rede ainda.";
+    if (pageInfo.site === "known") text += ` O yt-dlp conhece este site (${pageInfo.extractor}).`;
+    else if (pageInfo.site === "unknown") text += " O yt-dlp não reconhece este endereço: use um vídeo da lista.";
+  }
+  $("#pageMsg").textContent = text;
+  const visible = pageInfo && !pageInfo.showAll ? all.slice(0, MAIN_LIMIT + 1) : all;
+  ul.hidden = !all.length;
+  visible.forEach((it) => {
+    const li = el("li");
+    const lab = el("label");
+    const cb = el("input");
+    cb.type = "checkbox";
+    cb.dataset.url = it.url;
+    cb.checked = checked.has(it.url);
+    cb.addEventListener("change", () => {
+      pageInfo.touched = true;
+      const s = new Set(pageInfo.checked || []);
+      cb.checked ? s.add(it.url) : s.delete(it.url);
+      pageInfo.checked = [...s];
+      refreshPageButton();
+    });
+    const t = el("span", "mt", it.label);
+    t.title = it.url;
+    lab.append(cb, el("span", "kind", it.kind), t);
+    const tag = pageTagFor(it);
+    if (tag) lab.append(el("span", tag[1], tag[0]));
+    else lab.append(el("span", "host", hostOf(it.url)));
+    li.append(lab);
+    ul.append(li);
+  });
+  const more = all.length - visible.length;
+  if (more > 0) {
+    const li = el("li", "more");
+    li.append(btn(`Mostrar mais ${plural(more, "item", "itens")} (prévias, anúncios, repetidos)`, () => { pageInfo.showAll = true; renderPageVideos(); }, "link"));
+    ul.append(li);
+  }
+  $("#pageDownload").hidden = !all.length;
+  refreshPageButton();
+}
+
+function selectedPageItems() {
+  if (!pageInfo) return [];
+  const s = new Set(pageInfo.checked || []);
+  return pageInfo.items.filter((i) => s.has(i.url));
+}
+function refreshPageButton() {
+  const n = selectedPageItems().length;
+  const b = $("#pageDownload");
+  b.disabled = !n;
+  b.textContent = n ? `Baixar selecionados (${n})` : "Marque um ou mais vídeos";
+}
+
+$("#pageDownload").addEventListener("click", async () => {
+  const sel = selectedPageItems();
+  if (!sel.length) return;
+  // Plano B: se a página inteira falhar, o helper tenta os melhores vídeos vistos na rede;
+  // se um único vídeo da rede falhar (link vencido), tenta a página inteira.
+  const media = pageInfo.items.filter((i) => !i.page && i.score >= 50 && !sel.includes(i)).map((i) => i.url);
+  const items = sel.map((it, i) => ({
+    url: it.url, course: "", module: "", moduleN: 0, plain: true,
+    title: sel.length > 1 ? `${pageInfo.title} - ${i + 1}` : pageInfo.title, n: i + 1, subtitles: [],
+    fallbacks: it.page ? media.slice(0, 2) : sel.length === 1 ? [pageInfo.url] : [],
+  }));
+  $("#pageDownload").disabled = true;
+  await send({ type: "batch", title: `${pageInfo.title} · ${plural(items.length, "vídeo", "vídeos")}`, items, referer: pageInfo.url });
+  pageInfo.checked = [];
+  pageInfo.touched = true;
+  renderPageVideos();
+});
+$("#pageRefresh").addEventListener("click", () => {
+  $("#pageMsg").textContent = "Procurando vídeos…";
+  loadPageVideos();
+});
+
+// ---------------- configurações ----------------
+async function renderSettings() {
+  const s = await chrome.storage.local.get(["mode", "folder", "videoContainer", "videoQuality", "duplicates"]);
+  $("#duplicates").value = s.duplicates || "keep";
+  const vc = s.videoContainer || "mp4", vq = s.videoQuality || "best";
+  $("#videoContainer").value = vc;
+  $("#videoQuality").value = vq;
+  $("#videoNote").textContent = VIDEO_NOTES[vc] || "";
+  $("#videoNote").classList.toggle("warn", vc === "avi");
+
+  const mode = s.mode || "folder";
+  document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  $("#folders").hidden = mode !== "folder";
+  $("#askNote").hidden = mode !== "ask";
+  const fp = $("#folderPath");
+  fp.textContent = s.folder || "Não definida: será perguntada uma vez";
+  fp.title = s.folder || "";
+  fp.classList.toggle("dim", !s.folder);
+  $("#pickFolder").textContent = s.folder ? "Alterar" : "Definir";
+}
+
+document.querySelectorAll(".seg button").forEach((b) =>
+  b.addEventListener("click", () => chrome.storage.local.set({ mode: b.dataset.mode }))
+);
+$("#pickFolder").addEventListener("click", async () => {
+  const cur = (await chrome.storage.local.get("folder")).folder;
+  const res = await send({ type: "pickFolder", initial: cur, title: "Pasta para as aulas" });
+  if (res && res.folder) await chrome.storage.local.set({ folder: res.folder, mode: "folder" });
+});
+$("#folderPath").addEventListener("click", async () => {
+  const v = (await chrome.storage.local.get("folder")).folder;
+  if (v) send({ type: "reveal", folder: v });
+});
+$("#videoQuality").addEventListener("change", (e) => chrome.storage.local.set({ videoQuality: e.target.value }));
+$("#videoContainer").addEventListener("change", (e) => chrome.storage.local.set({ videoContainer: e.target.value }));
+$("#duplicates").addEventListener("change", (e) => chrome.storage.local.set({ duplicates: e.target.value }));
+
+// ---------------- downloads ----------------
+function statusText(j) {
+  const n = j.total || (j.items || []).length;
+  switch (j.status) {
+    case "waiting":
+      return "Aguardando você escolher a pasta…";
+    case "downloading": {
+      if (j.stage === "converting") return `Aula ${j.item || 1} de ${n} · convertendo…`;
+      return `Aula ${j.item || 1} de ${n} · ${Math.round(j.percent || 0)}%` + (j.current ? ` · ${j.current}` : "");
+    }
+    case "done": {
+      const parts = [plural(j.count || 0, "baixada", "baixadas")];
+      if (j.existed) parts.push(`${j.existed} já existia${j.existed === 1 ? "" : "m"}`);
+      if (j.failed) parts.push(`${j.failed} com erro`);
+      return "Concluído · " + parts.join(" · ");
+    }
+    case "cancelled":
+      return "Cancelado";
+    case "error":
+      return j.error || "Falhou";
+  }
+  return "";
+}
+
+async function renderJobs() {
+  const { jobs = [] } = await chrome.storage.local.get("jobs");
+  const ul = $("#jobs");
+  ul.textContent = "";
+  $("#empty").hidden = jobs.length > 0;
+  for (const j of jobs) {
+    const li = el("li", j.status);
+    const t = el("div", "t");
+    t.append(el("span", "tag", videoLabel(j.container, j.quality)), el("span", "name", j.title || "Curso"));
+    t.lastChild.title = j.title || "";
+    li.append(t, el("div", "sub" + (j.status === "error" ? " err" : ""), statusText(j)));
+    if (j.status === "downloading") {
+      const n = j.total || 1;
+      const overall = (((j.item || 1) - 1) + (j.percent || 0) / 100) / n * 100;
+      const bar = el("div", "bar");
+      const fill = el("i");
+      fill.style.width = Math.min(100, overall) + "%";
+      bar.append(fill);
+      li.append(bar);
+    }
+    if (j.status === "done" && j.failures && j.failures.length) {
+      const d = el("details");
+      d.append(el("summary", "", "Aulas com erro"));
+      const fl = el("ul", "fails");
+      for (const f of j.failures) fl.append(el("li", "", `${f.title}: ${f.error}`));
+      d.append(fl);
+      li.append(d);
+    }
+    if (j.status === "error" && j.detail) {
+      const d = el("details");
+      d.append(el("summary", "", "Detalhes"), el("pre", "", j.detail));
+      li.append(d);
+    }
+    const acts = el("div", "acts");
+    if (j.status === "downloading" || j.status === "waiting") acts.append(btn("Cancelar", () => send({ type: "cancel", id: j.id })));
+    if (j.status === "error" || j.status === "cancelled" || (j.status === "done" && j.failed))
+      acts.append(btn(j.status === "done" ? "Tentar as que faltam" : "Tentar de novo", () => send({ type: "retry", id: j.id })));
+    if (j.status === "done" && j.folder) acts.append(btn("Abrir a pasta", () => send({ type: "reveal", folder: j.folder })));
+    if (acts.children.length) li.append(acts);
+    ul.append(li);
+  }
+}
+
+$("#clear").addEventListener("click", async () => {
+  const { jobs = [] } = await chrome.storage.local.get("jobs");
+  await chrome.storage.local.set({ jobs: jobs.filter((j) => j.status === "downloading" || j.status === "waiting") });
+});
+
+// ---------------- yt-dlp ----------------
+function renderYtdlp(r) {
+  const line = $("#ytdlpLine");
+  line.textContent = "";
+  if (!r || !r.current) {
+    line.append(el("span", "", "yt-dlp: não foi possível verificar a versão"));
+    return;
+  }
+  const state = r.updateAvailable ? "atualização disponível" : r.latest ? "atualizado" : "sem acesso ao GitHub";
+  line.append(el("span", "", `yt-dlp ${r.current} (${r.channel}) · ${state}`));
+  line.append(btn("Verificar", () => checkYtdlp(true), "link"));
+  $("#updateBanner").hidden = !r.updateAvailable;
+  $("#updateText").textContent = `Atualização do yt-dlp: ${r.current} → ${r.latest}`;
+}
+async function checkYtdlp(force) {
+  if (force && $("#ytdlpLine").firstChild) $("#ytdlpLine").firstChild.textContent = "Verificando o yt-dlp…";
+  renderYtdlp(await send({ type: "ytdlpStatus", force }));
+}
+$("#updateBtn").addEventListener("click", async () => {
+  const b = $("#updateBtn");
+  b.disabled = true;
+  b.textContent = "Atualizando…";
+  const r = await send({ type: "ytdlpUpdate" });
+  b.disabled = false;
+  b.textContent = "Atualizar";
+  renderYtdlp(r);
+  if (r && r.ok === false) $("#updateText").textContent = "A atualização falhou. Feche o Stacher se ele estiver baixando e tente de novo.";
+});
+
+// ---------------- início ----------------
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.jobs) renderJobs();
+  if (changes.captures || changes.stashallAuto) renderCapture();
+  if (Object.keys(changes).some((k) => !["jobs", "ytdlp", "captures", "stashallAuto"].includes(k))) renderSettings();
+});
+renderSettings();
+renderJobs();
+loadCourse();
+loadPageVideos();
+checkYtdlp(false);
+
+send({ type: "ping" }).then((r) => {
+  const ok = r && r.type === "pong" && r.ytdlp && r.ffmpeg;
+  $("#health").className = "dot " + (ok ? "ok" : "bad");
+  $("#health").title = ok
+    ? "Helper conectado · " + ({ stacher: "usando o yt-dlp do Stacher", own: "usando a pasta tools do StashAll", path: "usando o yt-dlp do PATH" }[r.from] || "pronto")
+    : r && r.type === "pong"
+    ? "Helper conectado, mas o " + (!r.ytdlp ? "yt-dlp" : "ffmpeg") + " não foi encontrado. Rode o setup.bat de novo."
+    : "Helper inacessível: " + ((r && r.error) || "rode o setup.bat");
+});

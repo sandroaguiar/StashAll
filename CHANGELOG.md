@@ -1,0 +1,66 @@
+# Changelog
+
+Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
+
+## [0.5.1] - 2026-12-04
+
+### Corrigido
+- **Nome do arquivo em sites cujo título da aba é só o nome do site** (ex.: shorts do Brighteon, que saíam como `Brighteon [360p].mp4`). Quando o título é genérico, o StashAll usa o título escrito na página, perto do vídeo que está na tela (ou o primeiro `<h1>`, ou o `og:title`): `Israel's Nuclear Threat and Global Chaos, an interview with Jeffrey Prather [360p].mp4`.
+- Um stream encontrado no player da página aparece como **HLS** (antes, "M3U8"), igual aos vistos na rede.
+
+## [0.5.0] - 2026-12-04
+
+### Adicionado
+- **"A página inteira" recomendada quando o yt-dlp conhece o site.** Ao abrir o popup, o helper pergunta ao yt-dlp qual extrator ele usaria para o endereço da aba (só consulta, nada é baixado; a resposta fica guardada por 6 horas). Site conhecido (YouTube, Rumble, Odysee, TikTok…): a página fica no topo, com a etiqueta **recomendado**, e já vem marcada. Endereço não reconhecido (ex.: shorts do Brighteon): a página vai para o fim e o melhor vídeo visto na rede vem marcado.
+- **Plano B automático.** Se "A página inteira" falhar, o helper tenta os dois melhores vídeos vistos na rede; se um único vídeo da rede falhar (link vencido), tenta a página inteira. O progresso mostra "Título (plano B)".
+
+### Alterado
+- **Lista mais limpa.** As qualidades de um mesmo stream HLS/DASH viram um item só ("Stream HLS · 3 qualidades"); a lista é ordenada por relevância (players, vídeos da página, arquivos grandes, streams) e mostra os 5 primeiros, com "Mostrar mais" para prévias, anúncios e repetidos.
+- O tamanho dos arquivos vem também de pedidos parciais (`content-range`), então mais itens mostram MB/GB.
+
+## [0.4.0] - 2026-12-04
+
+### Adicionado
+- **"Vídeos nesta página", em qualquer site.** O popup lista o que encontrou na aba: players embutidos conhecidos (YouTube, Vimeo, Bunny, Panda, Wistia, JW Player, Brightcove, Kaltura, Loom, Dailymotion, Streamable, Vidyard), `<video>` com endereço direto, streams e arquivos de vídeo vistos na rede (`.m3u8`, `.mpd`, `.mp4`, `.webm`…) e a própria página, para o yt-dlp. Marque e baixe; o vídeo sai com o nome da página, direto na pasta escolhida.
+- Aviso quando a página usa DRM.
+- O fundo da extensão anota as respostas de vídeo de cada aba (`webRequest`, só leitura), sem pedaços de stream (`.ts`, `.m4s`), anúncios curtos ou os pedaços internos do YouTube; a lista fica em `storage.session` e recomeça a cada página nova.
+
+### Alterado
+- Permissões: acesso a todos os sites (`<all_urls>`), `webRequest`, `webNavigation` e `scripting`.
+- Fora de um curso suportado, o quadro de curso some do popup.
+
+## [0.3.0] - 2026-12-04
+
+### Adicionado
+- **Bentley Learn: "Capturar e baixar o curso inteiro".** O StashAll abre as aulas de vídeo do curso uma a uma na aba atual, clica em "Start/Resume training" (o clique que faz a Docebo pedir o vídeo), espera a captura e passa para a próxima; no fim, baixa tudo num lote. Aulas capturadas nas últimas 2 horas são reaproveitadas; PDFs e testes são pulados; **Parar** interrompe. O popup mostra "Capturando aula 3 de 9…".
+- O observador da Docebo também guarda o endereço (`slug_name`) e o tipo de cada aula.
+- A captura manual (abrir as aulas e clicar em **Baixar capturadas**) continua disponível.
+
+## [0.2.0] - 2026-12-04
+
+### Adicionado
+- **Bentley Learn (`learning.bentley.com`, plataforma Docebo) no modo captura**: cada aula aberta entra na lista "Aulas capturadas: N de M" do popup, na ordem do curso, com a hora da captura; **Baixar capturadas** baixa todas para `Curso\NN - Aula [1080p].mp4`.
+- Observador de páginas Docebo (`sites/docebo-capture.js`, no contexto da página): lê as respostas que a página já recebe (`/learn/v1/courses/<id>`: nome e ordem; `/learn/v1/lo/<id>/play`: vídeo HLS/MP4 e legendas). Sem pedidos próprios e sem credenciais.
+- **Legendas**: baixadas ao lado do vídeo com o mesmo nome (`… [1080p].en.vtt`), inclusive nas cópias `(2)`.
+- Lotes sem módulos salvam as aulas direto na pasta do curso.
+
+### Alterado
+- Sem resolução conhecida, o nome sai sem colchetes, em vez de `[NAp]`.
+
+## [0.1.0] - 2026-12-04
+
+Primeira versão, derivada do [StashBR 3.0.0](https://github.com/sandroaguiar/StashBR) (fork do StacherQuick de WolvePlex463).
+
+### Adicionado
+- **Download de cursos por módulo**: o popup mostra o curso aberto na aba, com os módulos e o número de aulas; marque os módulos e clique em **Baixar selecionados**.
+- **Leitor da Jornadahub** (`ead.jornadahub.com.br`, vídeos no Bunny Stream): lê a lista completa de módulos e aulas do bloco `courseData` da própria página, sem clicar em nada. Se a página foi trocada sem recarregar, lê de novo a página atual.
+- **Download em lote no helper** (ação `batch`): uma aula de cada vez, com `--referer` do site, salvas em `Curso\NN - Módulo\NN - Aula [720p].ext`. Caracteres que o Windows não aceita em nomes de arquivo são trocados (`01/12` vira `01-12`, `:` vira ` -`).
+- Antes de baixar cada aula, uma consulta rápida ao yt-dlp (sem baixar) informa a largura, a altura e a extensão do vídeo escolhido. Com isso o nome usa o **lado menor** da imagem (um vídeo vertical de 360×640 sai `[360p]`), e o StashAll confere sozinho se a aula **já foi baixada**: o yt-dlp pula arquivos existentes sem avisar quando usa `--print`, e a aula era contada como baixada.
+- Uma aula com erro não interrompe o lote; o resultado lista as aulas com erro, e **Tentar as que faltam** baixa só essas.
+- Andamento no popup e no ícone: "Aula 3 de 9 · 42% · título".
+- As mensagens do helper são gravadas na ordem em que chegam (antes, uma podia apagar a outra, e o lote ficava em "Aguardando você escolher a pasta…" enquanto baixava).
+- Ao recarregar a extensão ou fechar o navegador no meio de um lote, o item aparece como **Interrompido**, com **Tentar de novo**.
+- Instalação em português (`setup.bat`), helper `com.stashall.host`, ID `stashall@sandroaguiar.github.io` no Firefox e `bkiepdgdonlnbjgpnghmplmgpefckaff` no Chromium.
+
+### Herdado do StashBR
+- Resolução e formato escolhidos no popup (MP4, MKV, WEBM, AVI), opção para aula já baixada (manter, substituir, salvar como cópia), correção de acentos no Windows, atualização do yt-dlp e registro do último download (`%TEMP%\stashall-last-download.log`).

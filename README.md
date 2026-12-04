@@ -1,0 +1,121 @@
+# StashAll
+
+Extensão **não oficial** para baixar vídeos de **qualquer página** e as aulas dos seus **cursos online**, módulo por módulo, para estudar offline. O StashAll baixa na resolução e no formato que você escolher, com nomes e pastas organizados. Funciona no **Firefox** e nos navegadores **Chromium**, no Windows, usando o yt-dlp e o ffmpeg do [Stacher7](https://stacher.io).
+
+O StashAll é derivado do [StashBR](https://github.com/sandroaguiar/StashBR), que por sua vez é um fork do [StacherQuick](https://github.com/WolvePlex463/StacherQuick), de **WolvePlex463**. Não é feito pelos desenvolvedores do Stacher nem pelas plataformas de cursos, e não tem ligação com eles.
+
+## Vídeos nesta página (qualquer site)
+
+Em qualquer página, o popup mostra o quadro **Vídeos nesta página**, com o que o StashAll encontrou:
+
+- **players embutidos** conhecidos: YouTube, Vimeo, Bunny, Panda, Wistia, JW Player, Brightcove, Kaltura, Loom, Dailymotion, Streamable, Vidyard;
+- **vídeos da página** (`<video>` com endereço direto);
+- **streams e arquivos vistos na rede** da aba: `.m3u8` (HLS), `.mpd` (DASH), `.mp4`, `.webm`…, sem os pedaços dos streams e sem anúncios curtos;
+- **a página inteira**, entregue ao yt-dlp, que reconhece mais de mil sites pelo endereço.
+
+Quando o yt-dlp conhece o site (YouTube, Rumble, Odysee, TikTok, Gab, BitChute…), **a página inteira** aparece no topo, marcada como **recomendado**: é o caminho que dá a melhor qualidade e o título certo. Quando ele não reconhece o endereço, a página vai para o fim e o melhor vídeo visto na rede já vem marcado. A lista mostra os 5 itens mais prováveis; prévias, anúncios e repetidos ficam em **Mostrar mais**.
+
+**Plano B:** se a página inteira falhar, o StashAll tenta sozinho os melhores vídeos vistos na rede (e, se um vídeo da rede falhar, tenta a página).
+
+Marque e clique em **Baixar selecionados**. O vídeo vai para a pasta escolhida com o nome da página: `Título [720p].mp4`. Se o vídeo não aparecer, dê play nele e clique em **Procurar de novo**. Se a página usa DRM, o popup avisa: esse vídeo não pode ser baixado.
+
+## Cursos: plataformas suportadas
+
+| Plataforma | Endereço | Como funciona |
+| --- | --- | --- |
+| Jornadahub | `ead.jornadahub.com.br` | **Por módulo**: o popup mostra todos os módulos do curso; marque e baixe. Vídeos no Bunny Stream. |
+| Bentley Learn (Docebo) | `learning.bentley.com` | **Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista do popup). Com legenda. |
+
+Outras plataformas podem ser acrescentadas: cada uma tem um leitor próprio em `extension/sites/`.
+
+O StashAll **não pede usuário nem senha**: ele trabalha dentro do navegador em que você já está logado e só usa o que a página do curso já mostra para você.
+
+## O que ele faz
+
+- Abra uma aula de um curso suportado e clique no ícone do StashAll: o popup mostra o **curso e os módulos**, com o número de aulas de cada um.
+- Marque os módulos (ou **Marcar todos**) e clique em **Baixar selecionados**.
+- As aulas são baixadas uma de cada vez e organizadas assim:
+
+  ```
+  Comece Aqui\
+    01 - Módulo 01 - Comece aqui\
+      01 - Aula 01 - Boas Vindas [720p].mp4
+      02 - Aula 02 - Conta Semente [720p].mp4
+    02 - NIVELAMENTO DEZEMBRO\
+      …
+  ```
+
+- **Resolução** (melhor disponível até 360p) e **formato** (MP4, MKV, WEBM, AVI) escolhidos no popup.
+- **Aula já baixada**: manter a existente (dá para interromper e continuar depois), substituir, ou salvar como cópia `nome (2)`.
+- Uma aula com erro não interrompe as outras; no fim, **Tentar as que faltam** baixa só as que falharam.
+- Andamento no popup ("Aula 3 de 9 · 42% · título"), cancelar, abrir a pasta, e atualização do yt-dlp com um clique.
+
+Use o StashAll só com cursos que você tem direito de acessar, para estudo pessoal, e respeite os termos de uso de cada plataforma. Vídeos protegidos por DRM não podem ser baixados, e o StashAll não tenta contornar essa proteção.
+
+## Modo captura (Bentley Learn e outras plataformas Docebo)
+
+A Docebo só revela o vídeo de uma aula quando ela é aberta. Por isso:
+
+1. Abra o curso e recarregue a página (F5), para o StashAll saber o nome do curso e a ordem das aulas.
+2. Abra (dê play em) cada aula que quiser baixar. O popup mostra "Aulas capturadas: 3 de 9".
+3. Clique em **Baixar capturadas**. As aulas vão para `Curso\NN - Aula [1080p].mp4`, com a legenda ao lado (`… [1080p].en.vtt`).
+
+**Curso inteiro sozinho:** no popup, **Capturar e baixar o curso inteiro** abre cada aula nesta aba, clica em "Start/Resume training" (é o que faz a página revelar o vídeo), passa para a próxima e, no fim, baixa tudo. Aulas capturadas há menos de 2 horas são reaproveitadas, e o botão **Parar** interrompe. Deixe a aba trabalhando: cada aula leva alguns segundos.
+
+Os links dos vídeos **expiram em algumas horas**: baixe logo depois de capturar. Se um link expirou, abra a aula de novo para recapturá-la. Abrir uma aula registra o início dela no seu progresso do curso, como acontece quando você assiste.
+
+## Como funciona
+
+1. **Leitores dos sites** (`extension/sites/`):
+   - `jornadahub.js`: a página de qualquer aula da Jornadahub traz o curso inteiro num bloco de dados (`courseData`: módulos → aulas → endereço do vídeo no Bunny). O leitor extrai essa lista, sem clicar em nada.
+   - `docebo-capture.js` + `docebo.js`: observam as respostas que a página da Docebo já recebe (o curso e o `/play` de cada aula aberta) e guardam o vídeo e a legenda. Não fazem pedidos próprios e não usam credenciais.
+2. **Vídeos nesta página**: o fundo da extensão anota as respostas de vídeo que cada aba recebe (`webRequest`, só leitura), e o popup procura vídeos e players na página aberta (`scripting`).
+3. **Helper** (`host\host.py`), registrado no Windows como *native messaging host* (`com.stashall.host`): recebe a lista e roda o yt-dlp aula por aula, com `--referer` do site (o player do Bunny só atende pedidos vindos do próprio curso).
+4. O yt-dlp usa o extrator do site (BunnyCdn, Vimeo…) ou o genérico, e o ffmpeg junta vídeo e áudio.
+
+## Requisitos
+
+- Windows 10 ou 11.
+- **Python 3** com tcl/tk ([python.org](https://www.python.org/downloads/)).
+- **Stacher7** instalado e aberto pelo menos uma vez. Sem ele, o `setup.bat` oferece baixar yt-dlp, ffmpeg e deno para a pasta `tools`.
+- **Firefox 142 ou mais novo**, ou um navegador Chromium.
+
+## Instalação
+
+1. Baixe este repositório (ou a última Release) e descompacte num lugar fixo, por exemplo `Documentos\StashAll`.
+2. Dê um duplo clique em **`setup.bat`**. Ele registra o helper para o Firefox e para os navegadores Chromium, só no seu usuário.
+3. Instale a extensão:
+   - **Firefox**: arraste o `.xpi` assinado da Release para uma janela do Firefox. Para um teste rápido: `about:debugging#/runtime/this-firefox` → **Carregar extensão temporária…** → `extension\manifest.json`.
+   - **Chrome, Brave ou Edge**: página de extensões → **Modo do desenvolvedor** → **Carregar sem compactação** → pasta `extension`.
+4. Abra uma aula do curso (recarregue a página se ela já estava aberta) e clique no ícone azul do StashAll. A bolinha no canto deve ficar **verde**.
+
+Mudou a pasta de lugar? Rode o `setup.bat` de novo.
+
+## IDs
+
+| | Valor |
+| --- | --- |
+| Firefox | `stashall@sandroaguiar.github.io` |
+| Chromium | `bkiepdgdonlnbjgpnghmplmgpefckaff` (fixado pela `key` do `manifest.json`) |
+| Helper | `com.stashall.host` (`host\com.stashall.host.json` e `host\com.stashall.host.firefox.json`) |
+
+O StashAll e o StashBR têm IDs e helpers próprios e podem ficar instalados juntos.
+
+## Solução de problemas
+
+| Sintoma | O que fazer |
+| --- | --- |
+| Bolinha vermelha, "Helper inacessível" | Rode o `setup.bat` de novo. |
+| "Abra uma aula de um curso…" com a aula aberta | Recarregue a página (F5): a extensão só lê páginas abertas depois de instalada. |
+| Bentley: aulas sem número ou "Curso 4231" | Recarregue a página do curso (F5) antes de abrir as aulas. |
+| Bentley: erro 403 numa aula capturada | O link expirou: abra a aula de novo e baixe outra vez. |
+| Erro 403 numa aula | Atualize o yt-dlp pelo popup e use **Tentar as que faltam**. |
+| Outro problema | Veja o registro do último lote em `%TEMP%\stashall-last-download.log`. |
+
+## Desinstalar
+
+Rode **`uninstall.bat`**, remova a extensão do navegador e apague a pasta.
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).

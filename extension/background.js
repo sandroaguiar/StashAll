@@ -1,0 +1,350 @@
+// StashAll — fundo da extensão: guarda as configurações, fala com o helper (com.stashall.host)
+// e acompanha os downloads em lote mostrados no popup.
+const HOST = "com.stashall.host";
+const API = typeof browser !== "undefined" ? browser : chrome;
+
+function videoLabel(container, quality) {
+  return (container || "mp4").toUpperCase() + (quality && quality !== "best" ? " " + quality + "p" : "");
+}
+
+async function getSettings() {
+  const s = await chrome.storage.local.get(["mode", "folder", "lastFolder", "videoContainer", "videoQuality", "duplicates"]);
+  return {
+    mode: s.mode || "folder",
+    folder: s.folder || "",
+    lastFolder: s.lastFolder || "",
+    videoContainer: s.videoContainer || "mp4",
+    videoQuality: s.videoQuality || "best",
+    duplicates: s.duplicates || "keep",
+  };
+}
+
+// ---------- mensagens do popup ----------
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  switch (msg.type) {
+    case "batch":
+      startBatch({ title: msg.title, items: msg.items, referer: msg.referer }).then(() => reply({ ok: true }));
+      return true;
+    case "capture":
+      saveCapture(msg.capture).then(() => reply({ ok: true }));
+      return true;
+    case "autoCaptureDone":
+      autoCaptureDone(msg).then(() => reply({ ok: true }));
+      return true;
+    case "pageMedia":
+      mediaQueue.then(() => mediaStore.get("media:" + msg.tabId)).then((o) => reply(o["media:" + msg.tabId] || []));
+      return true;
+    case "siteCheck":
+      siteCheck(msg.url).then(reply);
+      return true;
+    case "clearCaptures":
+      clearCaptures(msg.host, msg.courseId).then(() => reply({ ok: true }));
+      return true;
+    case "cancel":
+      cancelJob(msg.id);
+      reply({ ok: true });
+      return;
+    case "retry":
+      retryJob(msg.id).then(() => reply({ ok: true }));
+      return true;
+    case "pickFolder":
+      oneShot({ action: "pickFolder", initial: msg.initial, title: msg.title }).then(reply);
+      return true;
+    case "reveal":
+      oneShot({ action: "reveal", path: msg.path, folder: msg.folder }).then(reply);
+      return true;
+    case "open":
+      oneShot({ action: "open", path: msg.path }).then(reply);
+      return true;
+    case "ping":
+      oneShot({ action: "ping" }).then(reply);
+      return true;
+    case "ytdlpStatus":
+      ytdlpStatus(msg.force).then(reply);
+      return true;
+    case "ytdlpUpdate":
+      oneShot({ action: "ytdlpUpdate" }).then(async (r) => {
+        if (r && r.current) await chrome.storage.local.set({ ytdlp: { ...r, ts: Date.now() } });
+        reply(r);
+      });
+      return true;
+  }
+});
+
+// ---------- aulas capturadas (plataformas como a Docebo, que só revelam o vídeo ao abrir a aula) ----------
+// Guardadas por aula (host:id). Os links de vídeo expiram em algumas horas: a captura mais
+// recente substitui a anterior, e capturas com mais de 2 dias são descartadas.
+let captureQueue = Promise.resolve();
+function saveCapture(c) {
+  captureQueue = captureQueue.then(async () => {
+    if (!c || !c.key || !c.url) return;
+    const { captures = [] } = await chrome.storage.local.get("captures");
+    const fresh = captures.filter((x) => x.key !== c.key && Date.now() - (x.ts || 0) < 2 * 86400 * 1000);
+    fresh.push(c);
+    await chrome.storage.local.set({ captures: fresh.slice(-500) });
+  }).catch(() => {});
+  return captureQueue;
+}
+function clearCaptures(host, courseId) {
+  captureQueue = captureQueue.then(async () => {
+    const { captures = [] } = await chrome.storage.local.get("captures");
+    await chrome.storage.local.set({ captures: captures.filter((x) => !(x.host === host && String(x.courseId) === String(courseId))) });
+  }).catch(() => {});
+  return captureQueue;
+}
+
+// The content script finished opening every lesson of a course: download what was captured.
+async function autoCaptureDone(m) {
+  await captureQueue;
+  const { captures = [] } = await chrome.storage.local.get("captures");
+  const list = captures
+    .filter((c) => c.host === m.host && String(c.courseId) === String(m.courseId))
+    .sort((a, b) => (a.n || 999) - (b.n || 999) || a.ts - b.ts);
+  if (!list.length) return notify("Nenhuma aula capturada", `${m.title}: nenhuma aula de vídeo foi capturada.`);
+  const items = list.map((c, i) => ({
+    url: c.url, course: c.course, module: "", moduleN: 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
+  }));
+  if (m.failed && m.failed.length)
+    notify("Algumas aulas não foram capturadas", `${m.failed.length} aula(s) não revelaram o vídeo. Abra-as à mão e use "Baixar capturadas".`);
+  await startBatch({ title: `${m.title} · curso inteiro`, items, referer: m.referer });
+}
+
+// ---------- vídeos vistos na rede de cada aba ("Vídeos nesta página") ----------
+// O navegador avisa a extensão de cada resposta que uma aba recebe; guardamos as que são vídeo
+// (listas .m3u8/.mpd e arquivos .mp4/.webm…), sem os pedaços pequenos dos streams.
+// Ficam em storage.session: o fundo da extensão pode dormir e acordar sem perder a lista.
+const MEDIA_EXT = /\.(m3u8|mpd|mp4|m4v|webm|mov|mkv|flv)(\?|#|$)/i;
+const SEGMENT = /\.(ts|m4s|aac|m4a|vtt|webvtt|key)(\?|#|$)|[/_-](seg|segment|chunk|frag|fragment)[-_]?\d+|\/range\/|[?&](range|bytestart|byteend)=|googlevideo\.com|doubleclick|googlesyndication/i;
+
+function classify(url, type, length) {
+  if (!/^https?:/i.test(url) || SEGMENT.test(url)) return null;
+  const t = (type || "").toLowerCase();
+  const ext = (url.match(MEDIA_EXT) || [])[1];
+  if (/mpegurl/.test(t) || (ext && ext.toLowerCase() === "m3u8")) return "HLS";
+  if (/dash\+xml/.test(t) || (ext && ext.toLowerCase() === "mpd")) return "DASH";
+  if (/^video\//.test(t) || ext) {
+    if (length && length < 300 * 1024) return null; // um pedaço ou um vídeo curtinho de anúncio
+    return (ext || t.split("/")[1] || "vídeo").toUpperCase();
+  }
+  return null;
+}
+
+let mediaQueue = Promise.resolve();
+const mediaStore = chrome.storage.session || chrome.storage.local;
+function rememberMedia(tabId, item) {
+  mediaQueue = mediaQueue.then(async () => {
+    const key = "media:" + tabId;
+    const list = (await mediaStore.get(key))[key] || [];
+    const path = item.url.split("?")[0];
+    const prev = list.find((x) => x.url.split("?")[0] === path);
+    if (prev) {
+      if (item.size > (prev.size || 0)) { prev.size = item.size; await mediaStore.set({ [key]: list }); }
+      return;
+    }
+    list.push(item);
+    await mediaStore.set({ [key]: list.slice(-40) });
+  }).catch(() => {});
+}
+
+chrome.webRequest.onHeadersReceived.addListener(
+  (d) => {
+    if (d.tabId < 0) return;
+    const h = (name) => ((d.responseHeaders || []).find((x) => x.name.toLowerCase() === name) || {}).value || "";
+    // Tamanho real do arquivo: num pedido parcial ("Range"), o total vem depois da barra em content-range.
+    const total = parseInt((h("content-range").match(/\/(\d+)\s*$/) || [])[1] || "0", 10);
+    const size = total || parseInt(h("content-length") || "0", 10) || 0;
+    const kind = classify(d.url, h("content-type"), size);
+    if (kind) rememberMedia(d.tabId, { url: d.url, kind, size, ts: Date.now() });
+  },
+  { urls: ["<all_urls>"], types: ["xmlhttprequest", "media", "other"] },
+  ["responseHeaders"]
+);
+
+// Nova página na aba (não só troca de endereço dentro dela): a lista recomeça.
+chrome.webNavigation?.onCommitted?.addListener?.((d) => {
+  if (d.frameId === 0) mediaStore.remove("media:" + d.tabId);
+});
+chrome.tabs.onRemoved.addListener((tabId) => mediaStore.remove("media:" + tabId));
+
+// O yt-dlp conhece este site? A resposta (nome do extrator) fica guardada por endereço nesta sessão.
+async function siteCheck(url) {
+  const key = "site:" + url;
+  const cached = (await mediaStore.get(key))[key];
+  if (cached && Date.now() - cached.ts < 6 * 3600 * 1000) return cached;
+  const r = await oneShot({ action: "siteCheck", url });
+  if (!r || r.type !== "site") return { extractor: "", error: (r && r.error) || "sem resposta" };
+  const val = { extractor: r.extractor || "", ts: Date.now() };
+  if (!r.error) await mediaStore.set({ [key]: val }); // um tempo esgotado pode ser só a rede: tenta de novo depois
+
+  return val;
+}
+
+function oneShot(payload) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendNativeMessage(HOST, payload, (res) => {
+      if (chrome.runtime.lastError) resolve({ type: "error", error: chrome.runtime.lastError.message });
+      else resolve(res);
+    });
+  });
+}
+
+async function ytdlpStatus(force) {
+  const { ytdlp } = await chrome.storage.local.get("ytdlp");
+  if (!force && ytdlp && Date.now() - ytdlp.ts < 12 * 3600 * 1000) return ytdlp;
+  const r = await oneShot({ action: "ytdlpStatus" });
+  if (r && r.current) {
+    const val = { ...r, ts: Date.now() };
+    await chrome.storage.local.set({ ytdlp: val });
+    return val;
+  }
+  return r;
+}
+
+// ---------- downloads em lote ----------
+const ports = new Map(); // id do job -> porta do helper
+
+// The helper sends messages in quick bursts ("started", then "lesson 1 of 9"…). Each update reads
+// and rewrites the job list, so they run one at a time, in order: otherwise a later update made
+// from a stale copy erases an earlier one (the job stayed "waiting for a folder" while downloading).
+let jobQueue = Promise.resolve();
+function updateJob(id, patch) {
+  jobQueue = jobQueue.then(() => writeJob(id, patch)).catch(() => {});
+  return jobQueue;
+}
+
+async function writeJob(id, patch) {
+  const { jobs = [] } = await chrome.storage.local.get("jobs");
+  const i = jobs.findIndex((j) => j.id === id);
+  if (i >= 0) Object.assign(jobs[i], patch);
+  else jobs.unshift({ id, ...patch });
+  await chrome.storage.local.set({ jobs: jobs.slice(0, 25) });
+  updateBadge(jobs);
+}
+
+async function getJob(id) {
+  const { jobs = [] } = await chrome.storage.local.get("jobs");
+  return jobs.find((j) => j.id === id);
+}
+
+function updateBadge(jobs) {
+  const active = jobs.filter((j) => j.status === "downloading" || j.status === "waiting").length;
+  chrome.action.setBadgeBackgroundColor({ color: "#1565c0" });
+  chrome.action.setBadgeText({ text: active ? String(active) : "" });
+}
+
+async function startBatch(job, existingId) {
+  const s = await getSettings();
+  const folder = s.mode === "folder" ? s.folder || null : null;
+  const id = existingId || Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+  await updateJob(id, {
+    title: job.title, items: job.items, referer: job.referer,
+    container: s.videoContainer, quality: s.videoQuality,
+    status: folder ? "downloading" : "waiting", percent: 0, item: 0, total: job.items.length, current: "",
+    error: "", detail: "", count: 0, existed: 0, failed: 0, failures: [], folder: "", file: "", ts: Date.now(),
+  });
+
+  let port;
+  try {
+    port = chrome.runtime.connectNative(HOST);
+  } catch (e) {
+    return fail(id, String(e));
+  }
+  ports.set(id, port);
+  let finished = false;
+  const finish = () => {
+    finished = true;
+    ports.delete(id);
+    try { port.disconnect(); } catch (_) {}
+  };
+  port.onMessage.addListener((m) => {
+    if (m.type === "alive") return; // sinal do helper durante etapas longas
+    if (m.type === "started") {
+      updateJob(id, { status: "downloading", folder: m.folder });
+      chrome.storage.local.set({ lastFolder: m.folder });
+      // "Pasta fixa" sem pasta ainda: a primeira escolhida passa a ser a pasta fixa.
+      if (s.mode === "folder" && !s.folder) chrome.storage.local.set({ folder: m.folder });
+    } else if (m.type === "progress") {
+      const patch = { percent: m.percent || 0, item: m.item || 0, total: m.total || 0, stage: m.stage || "" };
+      if (m.current) patch.current = m.current;
+      updateJob(id, patch);
+    } else if (m.type === "done") {
+      finish();
+      updateJob(id, {
+        status: "done", percent: 100, stage: "", folder: m.folder, file: m.file || "",
+        count: m.count || 0, existed: m.existed || 0, failed: m.failed || 0, failures: m.failures || [],
+      });
+      const parts = [`${m.count || 0} baixada${m.count === 1 ? "" : "s"}`];
+      if (m.existed) parts.push(`${m.existed} já existia${m.existed === 1 ? "" : "m"}`);
+      if (m.failed) parts.push(`${m.failed} com erro`);
+      notify(`Concluído: ${job.title}`, parts.join(" · "));
+    } else if (m.type === "cancelled") {
+      finish();
+      updateJob(id, { status: "cancelled", stage: "" });
+    } else if (m.type === "error") {
+      finish();
+      fail(id, m.error, m.detail);
+    }
+  });
+  port.onDisconnect.addListener((p) => {
+    ports.delete(id);
+    if (finished) return;
+    const err = (p && p.error && p.error.message) || (chrome.runtime.lastError && chrome.runtime.lastError.message);
+    fail(id, err || "O helper fechou inesperadamente.");
+  });
+  port.postMessage({
+    action: "batch",
+    items: job.items,
+    referer: job.referer,
+    format: "video",
+    container: s.videoContainer,
+    quality: s.videoQuality,
+    duplicates: s.duplicates,
+    folder,
+    lastFolder: s.lastFolder || s.folder,
+  });
+}
+
+function cancelJob(id) {
+  const port = ports.get(id);
+  if (port) port.postMessage({ action: "cancel" });
+  else updateJob(id, { status: "cancelled" });
+}
+
+async function retryJob(id) {
+  const j = await getJob(id);
+  if (!j || !j.items) return;
+  let items = j.items;
+  // Lote concluído com erros: tenta só as aulas que falharam.
+  if (j.status === "done" && j.failures && j.failures.length) {
+    const bad = new Set(j.failures.map((f) => f.title));
+    items = j.items.filter((it) => bad.has(it.title));
+  }
+  if (!items.length) return;
+  await startBatch({ title: j.title, items, referer: j.referer }, id);
+}
+
+async function fail(id, error, detail) {
+  await updateJob(id, { status: "error", error: error || "O download falhou.", detail: detail || "", stage: "" });
+  notify("Falha no download", (error || "").slice(0, 200));
+}
+
+function notify(title, message) {
+  chrome.notifications.create({ type: "basic", iconUrl: chrome.runtime.getURL("icons/128.png"), title, message: message || "" });
+}
+
+chrome.runtime.onStartup.addListener(() => ytdlpStatus(false));
+
+// When the extension (re)loads, no helper is connected yet: a job still marked as running was
+// stopped by the reload or by closing the browser. Show it as interrupted, so it can be retried.
+jobQueue = jobQueue.then(async () => {
+  const { jobs = [] } = await chrome.storage.local.get("jobs");
+  let changed = false;
+  for (const j of jobs) {
+    if ((j.status === "downloading" || j.status === "waiting") && !ports.has(j.id)) {
+      Object.assign(j, { status: "error", error: "Interrompido (a extensão ou o navegador foi fechado). Clique em Tentar de novo.", detail: "", stage: "" });
+      changed = true;
+    }
+  }
+  if (changed) await chrome.storage.local.set({ jobs });
+  updateBadge(jobs);
+});

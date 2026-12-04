@@ -1,0 +1,9 @@
+{
+  "name": "com.stashall.host",
+  "description": "StashAll - runs Stacher7's yt-dlp",
+  "path": "host.bat",
+  "type": "stdio",
+  "allowed_extensions": [
+    "stashall@sandroaguiar.github.io"
+  ]
+}

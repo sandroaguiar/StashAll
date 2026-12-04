@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>StashAll</h1>
+    <span id="health" class="dot" title="Verificando o helper…"></span>
+  </header>
+
+  <div id="updateBanner" class="banner" hidden>
+    <span id="updateText">Atualização do yt-dlp disponível</span>
+    <button id="updateBtn" class="small primary">Atualizar</button>
+  </div>
+
+  <section class="card" id="courseCard">
+    <div class="label">Curso nesta aba</div>
+    <div id="courseMsg" class="note">Procurando um curso nesta aba…</div>
+    <div id="courseBox" hidden>
+      <div class="ctitle"><span id="courseSite" class="tag"></span> <b id="courseTitle"></b></div>
+      <label class="check all"><input type="checkbox" id="checkAll"> Marcar todos os módulos</label>
+      <ul id="modules" class="mods"></ul>
+      <button id="downloadBtn" class="wide primary" disabled>Baixar selecionados</button>
+      <div class="note">Cada módulo vira uma pasta, e cada aula sai numerada: <i>Curso\01 - Módulo\01 - Aula [720p].mp4</i></div>
+    </div>
+    <div id="captureBox" hidden>
+      <div class="ctitle"><span id="capSite" class="tag"></span> <b id="capTitle"></b></div>
+      <div id="capCount" class="note"></div>
+      <ul id="captured" class="mods"></ul>
+      <button id="capDownload" class="wide primary" disabled>Baixar capturadas</button>
+      <div id="autoBox">
+        <button id="autoStart" class="wide">Capturar e baixar o curso inteiro</button>
+        <div class="note">O StashAll abre cada aula nesta aba, uma por uma, e baixa tudo no fim. As aulas ficam registradas como iniciadas no seu progresso.</div>
+      </div>
+      <div id="autoRun" class="banner run" hidden>
+        <span id="autoText">Capturando…</span>
+        <button id="autoStop" class="small">Parar</button>
+      </div>
+      <div class="row capacts"><button id="capClear" class="link">Limpar a lista deste curso</button></div>
+      <div class="note">Esta plataforma só revela o vídeo quando a aula é aberta. <b>Abra (dê play em) cada aula</b> que quiser baixar: ela entra nesta lista. Baixe logo depois, porque os links expiram em algumas horas.</div>
+    </div>
+  </section>
+
+  <section class="card" id="pageCard">
+    <div class="label row">Vídeos nesta página <button id="pageRefresh" class="link">Procurar de novo</button></div>
+    <div id="pageMsg" class="note">Procurando vídeos…</div>
+    <ul id="pageList" class="mods" hidden></ul>
+    <button id="pageDownload" class="wide primary" hidden disabled>Baixar selecionados</button>
+    <div class="note">Se o vídeo não aparecer, dê play nele e clique em <b>Procurar de novo</b>. Vídeos com DRM não podem ser baixados.</div>
+  </section>
+
+  <section class="card">
+    <div class="label">Salvar em</div>
+    <div class="seg" role="radiogroup">
+      <button data-mode="folder" role="radio">Pasta fixa</button>
+      <button data-mode="ask" role="radio">Perguntar sempre</button>
+    </div>
+    <div id="folders">
+      <div class="folder">
+        <span id="folderPath" class="path">Não definida</span>
+        <button id="pickFolder" class="small">Alterar</button>
+      </div>
+    </div>
+    <div id="askNote" class="note" hidden>Uma janela para escolher a pasta abre a cada download.</div>
+    <label class="fld dup">Se a aula já tiver sido baixada
+      <select id="duplicates">
+        <option value="keep">Manter a existente (não baixar de novo)</option>
+        <option value="overwrite">Substituir pela nova</option>
+        <option value="rename">Salvar como cópia: nome (2)</option>
+      </select>
+    </label>
+  </section>
+
+  <section class="card">
+    <div class="label">Vídeo</div>
+    <div class="row">
+      <label class="fld">Resolução
+        <select id="videoQuality">
+          <option value="best">Melhor disponível</option>
+          <option value="2160">2160p (4K)</option>
+          <option value="1440">1440p</option>
+          <option value="1080">1080p</option>
+          <option value="720">720p</option>
+          <option value="480">480p</option>
+          <option value="360">360p</option>
+        </select>
+      </label>
+      <label class="fld">Formato
+        <select id="videoContainer">
+          <option value="mp4">MP4</option>
+          <option value="mkv">MKV</option>
+          <option value="webm">WEBM</option>
+          <option value="avi">AVI</option>
+        </select>
+      </label>
+    </div>
+    <div id="videoNote" class="note"></div>
+  </section>
+
+  <section>
+    <div class="label row">Recentes <button id="clear" class="link">Limpar concluídos</button></div>
+    <ul id="jobs"></ul>
+    <div id="empty" class="note">Abra uma página com vídeo, ou uma aula de um curso suportado, e escolha o que baixar acima.</div>
+  </section>
+
+  <footer id="ytdlpLine" class="note"></footer>
+  <script src="popup.js"></script>
+</body>
+</html>
