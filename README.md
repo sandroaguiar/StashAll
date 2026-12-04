@@ -21,10 +21,10 @@ Marque e clique em **Baixar selecionados**. O vídeo vai para a pasta escolhida 
 
 ## Cursos: plataformas suportadas
 
-| Plataforma | Endereço | Como funciona |
-| --- | --- | --- |
-| Jornadahub | `ead.jornadahub.com.br` | **Por módulo**: o popup mostra todos os módulos do curso; marque e baixe. Vídeos no Bunny Stream. |
-| Bentley Learn (Docebo) | `learning.bentley.com` | **Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista do popup). Com legenda. |
+Dependendo da plataforma, o comportamento pode veriar:
+
+**Por módulo**: o popup mostra todos os módulos do curso; marque e baixe. Vídeos no Bunny Stream. 
+**Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista do popup). Com legenda. 
 
 Outras plataformas podem ser acrescentadas: cada uma tem um leitor próprio em `extension/sites/`.
 
@@ -38,10 +38,10 @@ O StashAll **não pede usuário nem senha**: ele trabalha dentro do navegador em
 
   ```
   Comece Aqui\
-    01 - Módulo 01 - Comece aqui\
-      01 - Aula 01 - Boas Vindas [720p].mp4
-      02 - Aula 02 - Conta Semente [720p].mp4
-    02 - NIVELAMENTO DEZEMBRO\
+    01 - Módulo 01 - Introdução\
+      01 - Aula 01 - Sejam Bem Vindos [720p].mp4
+      02 - Aula 02 - Crie uma conta na plataforma [720p].mp4
+    02 - Módulo 02 - Planejamento\
       …
   ```
 
@@ -52,7 +52,7 @@ O StashAll **não pede usuário nem senha**: ele trabalha dentro do navegador em
 
 Use o StashAll só com cursos que você tem direito de acessar, para estudo pessoal, e respeite os termos de uso de cada plataforma. Vídeos protegidos por DRM não podem ser baixados, e o StashAll não tenta contornar essa proteção.
 
-## Modo captura (Bentley Learn e outras plataformas Docebo)
+## Modo captura (plataformas Docebo)
 
 A Docebo só revela o vídeo de uma aula quando ela é aberta. Por isso:
 
@@ -67,7 +67,7 @@ Os links dos vídeos **expiram em algumas horas**: baixe logo depois de capturar
 ## Como funciona
 
 1. **Leitores dos sites** (`extension/sites/`):
-   - `jornadahub.js`: a página de qualquer aula da Jornadahub traz o curso inteiro num bloco de dados (`courseData`: módulos → aulas → endereço do vídeo no Bunny). O leitor extrai essa lista, sem clicar em nada.
+   - `Bunny.js`: a página de qualquer aula traz o curso inteiro num bloco de dados (`courseData`: módulos → aulas → endereço do vídeo no Bunny). O leitor extrai essa lista, sem clicar em nada.
    - `docebo-capture.js` + `docebo.js`: observam as respostas que a página da Docebo já recebe (o curso e o `/play` de cada aula aberta) e guardam o vídeo e a legenda. Não fazem pedidos próprios e não usam credenciais.
 2. **Vídeos nesta página**: o fundo da extensão anota as respostas de vídeo que cada aba recebe (`webRequest`, só leitura), e o popup procura vídeos e players na página aberta (`scripting`).
 3. **Helper** (`host\host.py`), registrado no Windows como *native messaging host* (`com.stashall.host`): recebe a lista e roda o yt-dlp aula por aula, com `--referer` do site (o player do Bunny só atende pedidos vindos do próprio curso).
