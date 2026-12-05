@@ -84,12 +84,14 @@ Os links dos vídeos **expiram em algumas horas**: baixe logo depois de capturar
 
 ## Instalação
 
-1. Baixe este repositório (ou a última Release) e descompacte num lugar fixo, por exemplo `Documentos\StashAll`.
-2. Dê um duplo clique em **`setup.bat`**. Ele registra o helper para o Firefox e para os navegadores Chromium, só no seu usuário.
-3. Instale a extensão:
-   - **Firefox**: arraste o `.xpi` assinado da Release para uma janela do Firefox. Para um teste rápido: `about:debugging#/runtime/this-firefox` → **Carregar extensão temporária…** → `extension\manifest.json`.
-   - **Chrome, Brave ou Edge**: página de extensões → **Modo do desenvolvedor** → **Carregar sem compactação** → pasta `extension`.
-4. Abra uma aula do curso (recarregue a página se ela já estava aberta) e clique no ícone azul do StashAll. A bolinha no canto deve ficar **verde**.
+1. Na página da [última Release](https://github.com/sandroaguiar/StashAll/releases/latest), **baixe o código-fonte** (`Source code (zip)`) e **descompacte-o numa pasta fixa**, por exemplo `Documentos\StashAll`.
+2. Nessa pasta, dê um duplo clique em **`setup.bat`**. Ele instala o helper para o Firefox e para os navegadores Chromium, só no seu usuário. Basta rodar uma vez por PC (ou de novo se mudar a pasta de lugar).
+3. Instale a extensão no navegador:
+   - **Firefox**: baixe o `StashAll_x.y.z.xpi` da mesma Release e arraste-o para uma janela do Firefox (versão assinada pela Mozilla). Se já tem uma versão anterior, ele atualiza mantendo as configurações. Na primeira instalação, ative em `about:addons` → StashAll → **Permissões e dados** a opção "Acessar seus dados em todos os sites visitados".
+   - **Brave, Chrome ou Edge**: abra a página de extensões (`brave://extensions`, `chrome://extensions` ou `edge://extensions`), ligue o **Modo do desenvolvedor**, clique em **Carregar sem compactação** e escolha a pasta `extension` dentro da pasta do passo 1.
+4. Abra uma página com vídeo (recarregue-a se já estava aberta) e clique no ícone azul do StashAll: a bolinha no canto deve ficar **verde**.
+
+Para um teste rápido no Firefox sem o `.xpi`: `about:debugging#/runtime/this-firefox` → **Carregar extensão temporária…** → `extension\manifest.json` (some ao fechar o Firefox).
 
 Mudou a pasta de lugar? Rode o `setup.bat` de novo.
 
