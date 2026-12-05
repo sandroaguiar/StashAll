@@ -261,7 +261,11 @@ function scanPage() {
   }
   if (!heading && heads.length) heading = heads[0][0];
   const og = clean((document.querySelector('meta[property="og:title"]') || {}).content);
-  return { url: location.href, title: document.title || "", heading, og, vids, frames, drm };
+  // Endereço "oficial" do vídeo que a página declara. Links de compartilhamento (Facebook
+  // /share/v/…) não são reconhecidos pelo yt-dlp, mas a página costuma apontar o endereço real.
+  const alt = [(document.querySelector('link[rel="canonical"]') || {}).href, (document.querySelector('meta[property="og:url"]') || {}).content]
+    .map((u) => abs(u || "")).filter((u) => /^https?:/i.test(u));
+  return { url: location.href, title: document.title || "", heading, og, alt, vids, frames, drm };
 }
 
 // Tira do fim do título o nome do site (" - YouTube", " / X", " | Rumble"), mas só quando
@@ -357,12 +361,16 @@ async function loadPageVideos() {
   items.sort((a, b) => b.score - a.score || (b.size || 0) - (a.size || 0));
   // A própria página: o yt-dlp reconhece mais de mil sites pelo endereço. Fica no topo até
   // sabermos se ele conhece este site.
-  const page = { url: pageUrl, kind: "PÁGINA", label: "A página inteira (pelo yt-dlp)", score: 100, page: true };
-  pageInfo = { tabId: tab.id, url: pageUrl, title, items: [page, ...items], drm: scan && scan.drm, site: "checking", showAll: false, touched: false };
+  // Se o endereço da aba não é de um site conhecido mas a página declara um que é, a página
+  // inteira vai para o yt-dlp pelo endereço declarado.
+  const knownSite = (u) => KNOWN_SITES.find(([re]) => re.test(u));
+  const dlUrl = knownSite(pageUrl) || !scan ? pageUrl : (scan.alt || []).find((u) => u !== pageUrl && knownSite(u)) || pageUrl;
+  const page = { url: dlUrl, kind: "PÁGINA", label: "A página inteira (pelo yt-dlp)", score: 100, page: true };
+  pageInfo = { tabId: tab.id, url: pageUrl, dlUrl, title, items: [page, ...items], drm: scan && scan.drm, site: "checking", showAll: false, touched: false };
   renderPageVideos();
   // Sites que o yt-dlp sabidamente conhece: resposta na hora, sem perguntar ao helper.
-  const fast = KNOWN_SITES.find(([re]) => re.test(pageUrl));
-  const r = fast ? { extractor: fast[1] } : await send({ type: "siteCheck", url: pageUrl });
+  const fast = knownSite(dlUrl);
+  const r = fast ? { extractor: fast[1] } : await send({ type: "siteCheck", url: dlUrl });
   if (!pageInfo || pageInfo.url !== pageUrl) return;
   const ex = (r && r.extractor) || "";
   // Erro na verificação (tempo esgotado, rede, login) não quer dizer "não conhece".
@@ -470,7 +478,7 @@ $("#pageDownload").addEventListener("click", async () => {
   const items = sel.map((it, i) => ({
     url: it.url, course: "", module: "", moduleN: 0, plain: true,
     title: sel.length > 1 ? `${pageInfo.title} - ${i + 1}` : pageInfo.title, n: i + 1, subtitles: [],
-    fallbacks: it.page ? media.slice(0, 2) : sel.length === 1 ? [pageInfo.url] : [],
+    fallbacks: it.page ? media.slice(0, 2) : sel.length === 1 ? [pageInfo.dlUrl || pageInfo.url] : [],
   }));
   $("#pageDownload").disabled = true;
   await send({ type: "batch", title: `${pageInfo.title} · ${plural(items.length, "vídeo", "vídeos")}`, items, referer: pageInfo.url });

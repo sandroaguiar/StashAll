@@ -2,6 +2,11 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.5] - 2026-12-04
+
+### Corrigido
+- **Links de compartilhamento do Facebook** (`facebook.com/share/v/…`) apareciam como "não reconhecida": o yt-dlp não conhece esse tipo de endereço. Agora, quando o endereço da aba não é de um site conhecido, o StashAll usa o endereço oficial que a própria página declara (`canonical` / `og:url`, por exemplo `facebook.com/<página>/videos/<id>/`), e a página inteira volta a vir **recomendada**.
+
 ## [0.5.4] - 2026-12-04
 
 ### Alterado
