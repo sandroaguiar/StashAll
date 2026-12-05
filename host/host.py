@@ -658,12 +658,67 @@ def attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage
     if _current["cancelled"]:
         return None, None
     if ok:
+        existed = info["existed"]
+        if not one.get("resLabel") and info["files"]:
+            # The site didn't say the size beforehand (a direct .mp4, some Facebook formats):
+            # read it from the downloaded file and put it in the name now.
+            labelled, dup = [], 0
+            for f in info["files"]:
+                nf, was_dup = add_res_label(f, msg.get("duplicates", "keep"), bool(stage))
+                labelled.append(nf)
+                dup += was_dup
+            info["files"], existed = labelled, existed + dup
         # Subtitles go next to the video under its FINAL name ("Aula [1080p] (2).en.vtt").
         got = move_out(stage, folder) if stage else info["files"]
         if got:
             save_subtitles(got[-1], it.get("subtitles"), msg.get("referer"))
-        return True, {"files": got, "existed": info["existed"]}
+        return True, {"files": got, "existed": existed}
     return False, info
+
+
+def media_dims(path):
+    """(width, height) of the first video stream of a file, read by ffmpeg; None if unknown."""
+    if not FFMPEG or not os.path.isfile(path):
+        return None
+    try:
+        r = subprocess.run([FFMPEG, "-hide_banner", "-i", path], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                           creationflags=CREATE_NO_WINDOW, timeout=30)
+    except Exception:
+        return None
+    m = re.search(r"Stream #[^\n]*Video:[^\n]*?(\d{2,5})x(\d{2,5})", r.stderr or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def add_res_label(path, duplicates, staged):
+    """Rename "Name.mp4" to "Name [360p].mp4" using the file's real size.
+    Returns (new path, 1 if an identical name already existed and was kept, else 0)."""
+    if re.search(r" \[\d+p\d*\]\.\w+$", os.path.basename(path)):
+        return path, 0
+    dims = media_dims(path)
+    label = res_label(*dims) if dims else None
+    if not label:
+        return path, 0
+    base, ext = os.path.splitext(path)
+    target = "%s [%s]%s" % (base, label, ext)
+    try:
+        if os.path.exists(target):
+            if staged:  # "save as copy": move_out() picks "(2)" when it leaves the stage folder
+                target = unique_path(target)
+            elif duplicates == "overwrite":
+                os.replace(path, target)
+                log("LABELLED (overwrote):", target)
+                return target, 0
+            else:  # keep the file that was already there
+                os.remove(path)
+                log("EXISTS, kept:", target)
+                return target, 1
+        os.rename(path, target)
+        log("LABELLED:", target)
+        return target, 0
+    except OSError as e:
+        log("LABEL FAILED:", path, e)
+        return path, 0
 
 
 def unique_path(p):

@@ -7,6 +7,7 @@ Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](
 ### Corrigido
 - **Links de compartilhamento do Facebook** (`facebook.com/share/v/…`) apareciam como "não reconhecida": o yt-dlp não conhece esse tipo de endereço. Agora, quando o endereço da aba não é de um site conhecido, o StashAll usa o endereço oficial que a própria página declara (`canonical` / `og:url`, por exemplo `facebook.com/<página>/videos/<id>/`), e a página inteira volta a vir **recomendada**.
 - **Download em dobro**: um `<video>` sem endereço (comum em players de streaming, como o do Facebook) virava o item "Vídeo da página" com o endereço da própria página, e a página era baixada duas vezes ("Título - 1" e "Título - 2"). Esses vídeos agora são ignorados, e um mesmo endereço nunca é baixado duas vezes no mesmo lote.
+- **Resolução no nome mesmo quando o site não a informa**: num `.mp4` direto ou em alguns formatos do Facebook, o yt-dlp não sabe o tamanho antes de baixar, e o arquivo saía como `Título.mp4`. Agora o helper lê o tamanho do arquivo baixado (com o ffmpeg) e renomeia para `Título [360p].mp4`, respeitando a opção de arquivo repetido.
 - **Título no Facebook**: quando a aba diz só "Facebook", o nome vem do `og:title` sem os contadores ("32 mil reações · …") e sem o autor, por exemplo `O Que É Prosperidade Pra Você? [720p].mp4`, em vez do nome da página com "Conta verificada" colado.
 
 ## [0.5.4] - 2026-12-04
