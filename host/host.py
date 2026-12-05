@@ -237,7 +237,14 @@ def build_args(msg, folder, tempdir, cookies):
     if section:
         args += ["--download-sections", "*%s-%s" % (section["start"], section["end"]), "--force-keyframes-at-cuts"]
     if kind == "video":
-        args += video_args(container, quality)
+        va = video_args(container, quality)
+        # Facebook lists its two ready-made files ("sd" and "hd", video + audio) WITHOUT their size,
+        # so -S res:H can't rank them, and the "hd" one (720p) often won even with 360p chosen.
+        # The DASH files do carry a size but often start at 720p. For 480p or less, ask for "sd"
+        # first; the real size goes into the name after the download either way.
+        if re.search(r"(^|\.)(facebook\.com|fb\.watch)/", re.sub(r"^https?://", "", url)) and quality.isdigit() and int(quality) <= 480:
+            va[1] = "sd/" + va[1]
+        args += va
     elif kind == "mp3":
         args += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
     elif kind == "wav":
