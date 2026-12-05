@@ -239,6 +239,9 @@ function scanPage() {
   const vids = [];
   document.querySelectorAll("video, video source, audio").forEach((v) => {
     const u = v.currentSrc || v.src || v.getAttribute("src") || "";
+    // Sem endereço (ou blob: de um player em streaming) não há o que baixar daqui: um src vazio
+    // viraria o endereço da própria página e duplicaria "A página inteira".
+    if (!u || abs(u) === location.href) return;
     if (/^https?:/i.test(abs(u))) vids.push(abs(u));
   });
   const frames = [...document.querySelectorAll("iframe")].map((f) => abs(f.src || f.getAttribute("data-src") || "")).filter((u) => /^https?:/i.test(u));
@@ -250,7 +253,7 @@ function scanPage() {
   const shown = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
   const main = [...document.querySelectorAll("video")].map((v) => [v, box(v)]).filter(([, r]) => shown(r))
     .sort((a, b) => (a[0].paused - b[0].paused) || b[1].width * b[1].height - a[1].width * a[1].height)[0];
-  const heads = [...document.querySelectorAll("h1, h2, h3")].map((h) => [clean(h.textContent), box(h)])
+  const heads = [...document.querySelectorAll("h1, h2, h3")].map((h) => [clean((h.innerText || h.textContent || "").split("\n")[0]), box(h)])
     .filter(([t]) => t.length >= 6 && t.length <= 200);
   let heading = "";
   if (main) {
@@ -260,7 +263,11 @@ function scanPage() {
     if (near) heading = near[0];
   }
   if (!heading && heads.length) heading = heads[0][0];
-  const og = clean((document.querySelector('meta[property="og:title"]') || {}).content);
+  // og:title às vezes junta contadores e o autor ("32 mil reações · 776 compartilhamentos | Legenda… | Autor"):
+  // fica o trecho mais longo que não é contador, só a primeira linha.
+  const ogRaw = (document.querySelector('meta[property="og:title"]') || {}).content || "";
+  const og = clean(ogRaw.split(/\s+\|\s+/).filter((p) => !/^[\d.,\s]+\S*\s+\S+(\s+·\s+[\d.,\s]+\S*\s+\S+)*$/.test(clean(p)))
+    .map((p) => p.trim().split("\n")[0]).sort((a, b) => b.length - a.length)[0] || "").slice(0, 120);
   // Endereço "oficial" do vídeo que a página declara. Links de compartilhamento (Facebook
   // /share/v/…) não são reconhecidos pelo yt-dlp, mas a página costuma apontar o endereço real.
   const alt = [(document.querySelector('link[rel="canonical"]') || {}).href, (document.querySelector('meta[property="og:url"]') || {}).content]
@@ -329,7 +336,7 @@ async function loadPageVideos() {
   let title = ((scan && scan.title) || tab.title || "").replace(/^\s*\(\d+\+?\)\s*/, "").trim();
   title = stripSiteName(title, pageUrl);
   if (genericTitle(title, pageUrl) && scan) {
-    const alt = [scan.heading, scan.og].find((t) => t && !genericTitle(t, pageUrl));
+    const alt = [scan.og, scan.heading].find((t) => t && !genericTitle(t, pageUrl));
     if (alt) title = alt;
   }
   title = title || hostOf(pageUrl);
@@ -365,6 +372,7 @@ async function loadPageVideos() {
   // inteira vai para o yt-dlp pelo endereço declarado.
   const knownSite = (u) => KNOWN_SITES.find(([re]) => re.test(u));
   const dlUrl = knownSite(pageUrl) || !scan ? pageUrl : (scan.alt || []).find((u) => u !== pageUrl && knownSite(u)) || pageUrl;
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].url === dlUrl || items[i].url === pageUrl) items.splice(i, 1);
   const page = { url: dlUrl, kind: "PÁGINA", label: "A página inteira (pelo yt-dlp)", score: 100, page: true };
   pageInfo = { tabId: tab.id, url: pageUrl, dlUrl, title, items: [page, ...items], drm: scan && scan.drm, site: "checking", showAll: false, touched: false };
   renderPageVideos();
@@ -460,7 +468,8 @@ function renderPageVideos() {
 function selectedPageItems() {
   if (!pageInfo) return [];
   const s = new Set(pageInfo.checked || []);
-  return pageInfo.items.filter((i) => s.has(i.url));
+  const seen = new Set(); // um endereço, um download, mesmo que apareça em dois itens
+  return pageInfo.items.filter((i) => s.has(i.url) && !seen.has(i.url) && seen.add(i.url));
 }
 function refreshPageButton() {
   const n = selectedPageItems().length;
