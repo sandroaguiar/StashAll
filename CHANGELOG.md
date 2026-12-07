@@ -2,6 +2,11 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.6] - 2026-12-07
+
+### Adicionado
+- **Aviso de DRM antes do play.** O StashAll lê o manifesto de cada stream visto na página (DASH `.mpd`, HLS `.m3u8`) e reconhece a criptografia com DRM (Widevine, PlayReady, FairPlay). Os streams protegidos aparecem com a etiqueta vermelha **DRM**, sem caixa para marcar, e não entram no plano B. Se todos os vídeos da página são protegidos e o yt-dlp não tem extrator próprio para o site, o popup avisa "Vídeo com DRM: … não pode ser baixado" e não oferece a página inteira. Antes, o DRM só era notado com o vídeo já tocando, e o download falhava ou gerava um arquivo que não toca. O StashAll só lê o manifesto: não pede licenças nem chaves.
+
 ## [0.5.5] - 2026-12-04
 
 ### Corrigido

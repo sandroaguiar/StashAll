@@ -275,6 +275,35 @@ function scanPage() {
   return { url: location.href, title: document.title || "", heading, og, alt, vids, frames, drm };
 }
 
+// Roda DENTRO da página (assim o pedido sai como o do próprio player): lê o manifesto de cada
+// stream e diz se ele é criptografado com DRM (Widevine, PlayReady, FairPlay…). Só lê o
+// manifesto; não toca em licenças nem chaves. true = DRM, false = livre, null = não deu para ler.
+async function checkStreamsDrm(urls) {
+  const get = async (u) => {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 6000);
+    try { const r = await fetch(u, { signal: ctl.signal }); return r.ok ? (await r.text()).slice(0, 400000) : null; }
+    catch (_) { return null; } finally { clearTimeout(t); }
+  };
+  const hlsDrm = (t) => /#EXT-X-(SESSION-)?KEY:[^\n]*(METHOD=SAMPLE-AES|KEYFORMAT="(urn:uuid|com\.apple\.streamingkeydelivery|com\.microsoft))/i.test(t);
+  const out = [];
+  for (const u of urls) {
+    const t = await get(u);
+    if (t == null) { out.push(null); continue; }
+    if (/<MPD[\s>]/i.test(t)) { out.push(/<ContentProtection\b/i.test(t)); continue; }
+    if (/^#EXTM3U/.test(t.trim())) {
+      if (hlsDrm(t)) { out.push(true); continue; }
+      // Lista "mestra": as chaves ficam nas listas de cada qualidade; olha a primeira.
+      const v = (t.match(/#EXT-X-STREAM-INF[^\n]*\n([^#\s][^\n]*)/) || [])[1];
+      if (v) { const t2 = await get(new URL(v.trim(), u).href); out.push(t2 == null ? null : hlsDrm(t2)); continue; }
+      out.push(false);
+      continue;
+    }
+    out.push(null);
+  }
+  return out;
+}
+
 // Tira do fim do título o nome do site (" - YouTube", " / X", " | Rumble"), mas só quando
 // ele bate com o endereço da página: "Aula 3 - Introdução" fica inteiro.
 function stripSiteName(title, url) {
@@ -376,6 +405,20 @@ async function loadPageVideos() {
   const page = { url: dlUrl, kind: "PÁGINA", label: "A página inteira (pelo yt-dlp)", score: 100, page: true };
   pageInfo = { tabId: tab.id, url: pageUrl, dlUrl, title, items: [page, ...items], drm: scan && scan.drm, site: "checking", showAll: false, touched: false };
   renderPageVideos();
+  // Streams (HLS/DASH): confere no manifesto se há DRM, em paralelo com a verificação do site.
+  const streams = items.filter((i) => /^(HLS|DASH|M3U8|MPD)$/.test(i.kind) || /\.(m3u8|mpd)(\?|$)/i.test(i.url)).slice(0, 6);
+  const drmCheck = streams.length
+    ? chrome.scripting.executeScript({ target: { tabId: tab.id }, func: checkStreamsDrm, args: [streams.map((i) => i.url)] })
+        .then(([res]) => {
+          if (!pageInfo || pageInfo.url !== pageUrl) return;
+          (res && res.result || []).forEach((v, k) => { if (v) streams[k].drm = true; });
+          // Todo vídeo visto na página é protegido e o yt-dlp não tem extrator próprio para o
+          // site: a página inteira também é (o yt-dlp acharia o mesmo stream).
+          const free = pageInfo.items.filter((i) => !i.page && !i.drm && i.score >= 50);
+          if (streams.some((i) => i.drm) && !free.length && pageInfo.site !== "known") pageInfo.drm = true;
+          renderPageVideos();
+        }).catch(() => {})
+    : null;
   // Sites que o yt-dlp sabidamente conhece: resposta na hora, sem perguntar ao helper.
   const fast = knownSite(dlUrl);
   const r = fast ? { extractor: fast[1] } : await send({ type: "siteCheck", url: dlUrl });
@@ -396,9 +439,16 @@ async function loadPageVideos() {
     pageInfo.items = [...pageInfo.items.filter((i) => !i.page), page];
   }
   renderPageVideos();
+  if (drmCheck) {
+    await drmCheck;
+    // O site só foi classificado agora: refaz a conta "tudo protegido" com essa informação.
+    const free = pageInfo.items.filter((i) => !i.page && !i.drm && i.score >= 50);
+    if (pageInfo.items.some((i) => i.drm) && !free.length && pageInfo.site !== "known") { pageInfo.drm = true; renderPageVideos(); }
+  }
 }
 
 function pageTagFor(it) {
+  if (it.drm || (it.page && pageInfo && pageInfo.drm)) return ["DRM", "tag bad"];
   if (!it.page || !pageInfo) return null;
   if (pageInfo.site === "checking") return ["verificando…", "tag"];
   if (pageInfo.site === "known") return ["recomendado", "tag ok"];
@@ -416,18 +466,20 @@ function renderPageVideos() {
   // Marca sozinho o melhor candidato enquanto você ainda não mexeu na lista.
   if (pageInfo && !pageInfo.touched && pageInfo.site !== "checking") {
     checked.clear();
-    const best = pageInfo.site === "known" ? all.find((i) => i.page) : all.find((i) => !i.page && i.score >= 50) || (pageInfo.site !== "unknown" ? all.find((i) => i.page) : null);
+    const ok = (i) => !i.drm && !(i.page && pageInfo.drm);
+    const best = pageInfo.site === "known" ? all.find((i) => i.page) : all.find((i) => !i.page && i.score >= 50 && ok(i)) || (pageInfo.site !== "unknown" && !pageInfo.drm ? all.find((i) => i.page) : null);
     if (best) checked.add(best.url);
     pageInfo.checked = [...checked];
   }
   $("#pageMsg").className = "note" + (pageInfo && pageInfo.drm ? " err" : "");
   let text = "";
-  if (pageInfo && pageInfo.drm) text = "Esta página usa proteção DRM no vídeo: ele não pode ser baixado.";
+  if (pageInfo && pageInfo.drm) text = "Vídeo com DRM: esta página protege o vídeo com criptografia (Widevine/PlayReady), e ele não pode ser baixado. Se a plataforma tiver um app com download para assistir offline, use-o.";
   else if (pageInfo) {
     text = found ? `${plural(found, "vídeo encontrado", "vídeos encontrados")} em ${hostOf(pageInfo.url)}.` : "Nenhum vídeo visto na rede ainda.";
     if (pageInfo.site === "known") text += ` O yt-dlp conhece este site (${pageInfo.extractor}).`;
     else if (pageInfo.site === "unknown") text += " O yt-dlp não reconhece este endereço: use um vídeo da lista.";
     else if (pageInfo.site === "unverified") text += " Não deu para confirmar se o yt-dlp conhece este site; a página inteira pode funcionar.";
+    if (pageInfo.items.some((i) => i.drm)) text += " Os marcados com DRM são protegidos e não podem ser baixados.";
   }
   $("#pageMsg").textContent = text;
   const visible = pageInfo && !pageInfo.showAll ? all.slice(0, MAIN_LIMIT + 1) : all;
@@ -438,7 +490,9 @@ function renderPageVideos() {
     const cb = el("input");
     cb.type = "checkbox";
     cb.dataset.url = it.url;
-    cb.checked = checked.has(it.url);
+    const locked = it.drm || (it.page && pageInfo.drm);
+    cb.checked = checked.has(it.url) && !locked;
+    cb.disabled = locked;
     cb.addEventListener("change", () => {
       pageInfo.touched = true;
       const s = new Set(pageInfo.checked || []);
@@ -483,7 +537,7 @@ $("#pageDownload").addEventListener("click", async () => {
   if (!sel.length) return;
   // Plano B: se a página inteira falhar, o helper tenta os melhores vídeos vistos na rede;
   // se um único vídeo da rede falhar (link vencido), tenta a página inteira.
-  const media = pageInfo.items.filter((i) => !i.page && i.score >= 50 && !sel.includes(i)).map((i) => i.url);
+  const media = pageInfo.items.filter((i) => !i.page && !i.drm && i.score >= 50 && !sel.includes(i)).map((i) => i.url);
   const items = sel.map((it, i) => ({
     url: it.url, course: "", module: "", moduleN: 0, plain: true,
     title: sel.length > 1 ? `${pageInfo.title} - ${i + 1}` : pageInfo.title, n: i + 1, subtitles: [],
