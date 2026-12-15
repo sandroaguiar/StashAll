@@ -102,11 +102,11 @@ async function autoCaptureDone(m) {
     .sort((a, b) => (a.n || 999) - (b.n || 999) || a.ts - b.ts);
   if (!list.length) return notify("Nenhuma aula capturada", `${m.title}: nenhuma aula de vídeo foi capturada.`);
   const items = list.map((c, i) => ({
-    url: c.url, course: c.course, module: "", moduleN: 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
+    url: c.url, course: c.course, module: c.module || "", moduleN: c.moduleN || 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
   }));
   if (m.failed && m.failed.length)
     notify("Algumas aulas não foram capturadas", `${m.failed.length} aula(s) não revelaram o vídeo. Abra-as à mão e use "Baixar capturadas".`);
-  await startBatch({ title: `${m.title} · curso inteiro`, items, referer: m.referer });
+  await startBatch({ title: `${m.title}${m.label === "" ? "" : " · " + (m.label || "curso inteiro")}`, items, referer: m.referer });
 }
 
 // ---------- vídeos vistos na rede de cada aba ("Vídeos nesta página") ----------

@@ -19,14 +19,15 @@ Quando o yt-dlp conhece o site (YouTube, Rumble, Odysee, TikTok, Gab, BitChute�
 
 Marque e clique em **Baixar selecionados**. O vídeo vai para a pasta escolhida com o nome da página: `Título [720p].mp4`. Se o vídeo não aparecer, dê play nele e clique em **Procurar de novo**. Se a página usa DRM, o popup avisa: esse vídeo não pode ser baixado.
 
-## Cursos: dois tipos de plataforma
+## Cursos: três tipos de plataforma
 
-O StashAll reconhece dois jeitos de as plataformas de curso entregarem as aulas. Cada plataforma atendida tem um leitor próprio em `extension/sites/`, ativado só no endereço dela (veja `content_scripts` no `manifest.json`).
+O StashAll reconhece três jeitos de as plataformas de curso entregarem as aulas. Cada plataforma atendida tem um leitor próprio em `extension/sites/`, ativado só no endereço dela (veja `content_scripts` no `manifest.json`).
 
 | Tipo | Como a plataforma entrega as aulas | Como o StashAll baixa |
 | --- | --- | --- |
 | **Curso com vídeos no Bunny Stream** | A página de qualquer aula já traz o curso inteiro num bloco de dados: módulos, aulas e o endereço de cada vídeo. | **Por módulo**: o popup lista todos os módulos com o número de aulas; marque e baixe. Nada precisa ser aberto. |
 | **Plataforma Docebo** | O vídeo de cada aula só aparece quando a aula é aberta, e o link expira em algumas horas. | **Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista). Com legenda. |
+| **Área de membros Hubla** (player Cloudflare Stream) | Página de uma só tela: a lista lateral só mostra as aulas do módulo aberto, e o vídeo (HLS com endereço assinado) só aparece quando a aula é aberta. | **Módulo aberto**: o StashAll clica em cada aula do módulo expandido, captura o vídeo e baixa tudo. |
 
 Para atender outra plataforma basta acrescentar um leitor em `extension/sites/`.
 
@@ -66,10 +67,19 @@ A Docebo só revela o vídeo de uma aula quando ela é aberta. Por isso:
 
 Os links dos vídeos **expiram em algumas horas**: baixe logo depois de capturar. Se um link expirou, abra a aula de novo para recapturá-la. Abrir uma aula registra o início dela no seu progresso do curso, como acontece quando você assiste.
 
+## Área de membros Hubla (módulo aberto)
+
+1. Abra uma aula do curso e **expanda o módulo** que quer baixar na lista lateral.
+2. No popup do StashAll, clique em **Capturar e baixar o módulo N**. O StashAll abre as aulas do módulo uma a uma nesta aba (cada aula leva alguns segundos), captura o vídeo de cada uma e, no fim, baixa tudo para `Curso\NN - Módulo\NN - Aula [resolução].mp4`.
+3. Aulas capturadas há menos de 2 horas são reaproveitadas, e o botão **Parar** interrompe. Deixe a aba aberta até terminar. Conteúdos que não são vídeo (PDF, por exemplo) são ignorados.
+
+Os endereços dos vídeos **expiram em algumas horas**: o download começa logo ao fim da captura. Abrir as aulas registra o início de cada uma no seu progresso do curso, como acontece quando você assiste.
+
 ## Como funciona
 
 1. **Leitores dos sites** (`extension/sites/`):
    - `bunny-course.js`: lê o bloco de dados do curso (`courseData`: módulos → aulas → endereço do vídeo no Bunny) que vem na própria página da aula, sem clicar em nada.
+   - `hubla.js`: percorre o módulo aberto na lista lateral, clica em cada aula e lê, na lista de pedidos que o navegador já fez, o manifesto HLS da aula (casando o código do vídeo com o da miniatura). Não faz pedidos próprios e não usa credenciais.
    - `docebo-capture.js` + `docebo.js`: observam as respostas que a página da Docebo já recebe (o curso e o `/play` de cada aula aberta) e guardam o vídeo e a legenda. Não fazem pedidos próprios e não usam credenciais.
 2. **Vídeos nesta página**: o fundo da extensão anota as respostas de vídeo que cada aba recebe (`webRequest`, só leitura), e o popup procura vídeos e players na página aberta (`scripting`).
 3. **Helper** (`host\host.py`), registrado no Windows como *native messaging host* (`com.stashall.host`): recebe a lista e roda o yt-dlp aula por aula, com `--referer` do site (o player do Bunny só atende pedidos vindos do próprio curso).

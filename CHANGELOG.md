@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.7] - 2026-12-15
+
+### Adicionado
+- **Plataformas de cursos com player Cloudflare Stream (área de membros Hubla), por módulo.** Nessa plataforma a página é de uma só tela: a lista lateral mostra os módulos, e as aulas de um módulo só aparecem quando ele é aberto, sem endereços de vídeo na página. O novo leitor `sites/hubla.js` percorre o **módulo que está aberto**: clica em cada aula, espera o player pedir o manifesto HLS (`…/manifest/video.m3u8`, com endereço assinado que vale por algumas horas), reconhece a aula pelo código do vídeo (o mesmo da miniatura) e guarda a captura. No fim, o StashAll baixa as aulas do módulo em `Curso\NN - Módulo\NN - Aula [resolução].mp4`. O leitor só olha a lista de pedidos que o navegador já fez e o texto da lista lateral: não faz pedidos próprios e não usa credenciais.
+- O botão de captura do popup agora pode ter um rótulo próprio por plataforma ("Capturar e baixar o módulo 6 (7 conteúdos)"), e as capturas guardam o módulo, para a pasta do download.
+
+### Observação
+- Curso inteiro (todos os módulos de uma vez) nessa plataforma fica para a 0.5.8.
+
 ## [0.5.6] - 2026-12-07
 
 ### Adicionado

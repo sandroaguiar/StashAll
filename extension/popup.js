@@ -169,7 +169,7 @@ async function renderCapture(res) {
     $("#autoText").textContent = `Capturando aula ${cur} de ${st.queue.length}` + (st.skipped ? ` (${st.skipped} já capturadas)` : "") + "…";
   } else {
     $("#autoStart").disabled = !capture.known;
-    $("#autoStart").textContent = capture.total ? `Capturar e baixar o curso inteiro (${plural(capture.total, "aula", "aulas")})` : "Capturar e baixar o curso inteiro";
+    $("#autoStart").textContent = capture.autoLabel || (capture.total ? `Capturar e baixar o curso inteiro (${plural(capture.total, "aula", "aulas")})` : "Capturar e baixar o curso inteiro");
   }
 }
 
@@ -191,7 +191,7 @@ $("#capDownload").addEventListener("click", async () => {
   const list = await capturedLessons();
   if (!list.length) return;
   const items = list.map((c, i) => ({
-    url: c.url, course: c.course, module: "", moduleN: 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
+    url: c.url, course: c.course, module: c.module || "", moduleN: c.moduleN || 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
   }));
   $("#capDownload").disabled = true;
   await send({ type: "batch", title: `${capture.course.title} · ${plural(items.length, "aula", "aulas")}`, items, referer: capture.referer });
