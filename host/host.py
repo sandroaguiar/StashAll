@@ -45,23 +45,41 @@ QUALITIES = {"best", "2160", "1440", "1080", "720", "480", "360", "240", "144"}
 CONTAINERS = {"mp4", "mkv", "webm", "avi"}
 
 
-def video_args(container, quality):
+LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
+
+
+def clean_lang(code):
+    """A language code like "pt-BR" or "de-DE" (as yt-dlp names an audio track), or "" for the default track."""
+    code = str(code or "").strip()
+    return code if LANG_RE.match(code) else ""
+
+
+def video_args(container, quality, audio_lang=""):
     """yt-dlp options for a video download.
 
     -S res:H = the largest resolution not above H (or the smallest one, if none is that low).
+    audio_lang: pick the audio track in that language (a dubbed YouTube video); if the video has no
+    such track, the usual default (original) track is used.
     """
     res = "res:%s" % quality if quality in QUALITIES and quality != "best" else "res"
+    lang = clean_lang(audio_lang)
+    ba = "ba[language=%s]" % lang if lang else "ba"
+    # "bv" (video-only streams) first: "bv*" can pick YouTube's ready-made file (format 18, English audio inside)
+    # and then the chosen language is never used.
+    pick = "bv+%s/bv*+%s/bv*+ba/b" % (ba, ba) if lang else "bv*+ba/b"
     if container == "webm":
-        return ["-f", "bv*[ext=webm]+ba[ext=webm]/bv*+ba/b", "-S", res + ",vcodec:vp9,acodec:opus",
-                "--merge-output-format", "webm"]
+        w = "bv*[ext=webm]+ba[ext=webm]/bv*+ba/b"
+        if lang:
+            w = "bv[ext=webm]+ba[ext=webm][language=%s]/bv+%s/bv*+%s/%s" % (lang, ba, ba, w)
+        return ["-f", w, "-S", res + ",vcodec:vp9,acodec:opus", "--merge-output-format", "webm"]
     if container == "mkv":
-        return ["-f", "bv*+ba/b", "-S", res, "--merge-output-format", "mkv"]
+        return ["-f", pick, "-S", res, "--merge-output-format", "mkv"]
     if container == "avi":
         # AVI can't hold YouTube's streams as they are: download, then re-encode with ffmpeg.
-        return ["-f", "bv*+ba/b", "-S", res + ",vcodec:h264,acodec:aac", "--merge-output-format", "mkv",
+        return ["-f", pick, "-S", res + ",vcodec:h264,acodec:aac", "--merge-output-format", "mkv",
                 "--recode-video", "avi"]
     # mp4 (default): H.264 + AAC preferred at the chosen resolution (plays everywhere).
-    return ["-f", "bv*+ba/b", "-S", res + ",vcodec:h264,acodec:aac", "--merge-output-format", "mp4"]
+    return ["-f", pick, "-S", res + ",vcodec:h264,acodec:aac", "--merge-output-format", "mp4"]
 
 COOKIE_BROWSERS = {"brave", "chrome", "chromium", "edge", "firefox", "opera", "vivaldi", "whale"}
 CREATE_NO_WINDOW = 0x08000000
@@ -196,6 +214,11 @@ def build_args(msg, folder, tempdir, cookies):
     # different file, so "keep existing" only skips an identical download.
     # "& [{}]|" = the bracketed label only when YouTube gave one; otherwise nothing at all.
     res_tag = "%(requested_formats.0.format_note,format_note& [{}]|)s" if kind == "video" else ""
+    audio_lang = clean_lang(msg.get("audioLang")) if kind == "video" else ""
+    if audio_lang:
+        # The language of the audio track really downloaded ("[pt-BR]"; "[en-US]" if the video had no such track),
+        # so a dubbed copy never takes the place of the original.
+        res_tag += "%(requested_formats.1.language& [{}]|)s"
     out_name = msg.get("outName")  # course lesson: "Course/NN - Module/NN - Lesson", already safe
     if out_name:
         # Course lessons: the label ("[720p]", the SHORT side of the picture) is worked out by
@@ -237,7 +260,7 @@ def build_args(msg, folder, tempdir, cookies):
     if section:
         args += ["--download-sections", "*%s-%s" % (section["start"], section["end"]), "--force-keyframes-at-cuts"]
     if kind == "video":
-        va = video_args(container, quality)
+        va = video_args(container, quality, audio_lang)
         # Facebook lists its two ready-made files ("sd" and "hd", video + audio) WITHOUT their size,
         # so -S res:H can't rank them, and the "hd" one (720p) often won even with 360p chosen.
         # The DASH files do carry a size but often start at 720p. For 480p or less, ask for "sd"
@@ -245,6 +268,13 @@ def build_args(msg, folder, tempdir, cookies):
         if re.search(r"(^|\.)(facebook\.com|fb\.watch)/", re.sub(r"^https?://", "", url)) and quality.isdigit() and int(quality) <= 480:
             va[1] = "sd/" + va[1]
         args += va
+        sub_lang = clean_lang(msg.get("subLang"))
+        if msg.get("_subsOnly"):
+            args += ["--skip-download"]
+        if sub_lang:
+            # Subtitle file next to the video, same name: "Title [pt-BR] [360p].en.srt".
+            args += ["--write-subs"] + (["--write-auto-subs"] if msg.get("subAuto") else []) + \
+                    ["--sub-langs", sub_lang, "--convert-subs", "srt"]
     elif kind == "mp3":
         args += ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]
     elif kind == "wav":
@@ -442,7 +472,7 @@ def probe(msg, folder, tempdir):
         if a in ("--no-simulate", "--progress"):
             continue
         clean.append(a)
-    clean[-1:-1] = ["--simulate", "--print", "SQDIM %(width)s|%(height)s|%(ext)s"]
+    clean[-1:-1] = ["--simulate", "--print", "SQDIM %(width)s|%(height)s|%(ext)s|%(requested_formats.1.language,language|)s"]
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     log("PROBE start")
     # Same way as the real run: stdin closed (ours is the browser's pipe), the process registered
@@ -468,17 +498,95 @@ def probe(msg, folder, tempdir):
     finally:
         _current["proc"] = None
     r = type("R", (), {"stdout": out or "", "stderr": ""})()
-    m = re.search(r"SQDIM (\w+)\|(\w+)\|(\w+)", r.stdout or "")
+    m = re.search(r"SQDIM (\w+)\|(\w+)\|(\w+)\|([^\r\n|]*)", r.stdout or "")
     if not m:
         log("PROBE: no answer;", (r.stdout or "")[-300:], (r.stderr or "")[-300:])
         return None
-    w, h, ext = m.groups()
+    w, h, ext, lang = m.groups()
+    msg["_lang"] = clean_lang(lang.strip()) if clean_lang(msg.get("audioLang")) else ""  # track really chosen
     to_int = lambda v: int(v) if v.isdigit() else None
     log("PROBE:", w, h, ext)
     return to_int(w), to_int(h), ext
 
 
 SITE_LOG = os.path.join(os.path.dirname(LOG), "stashall-site-check.log")
+
+
+# Names of the audio languages YouTube offers (code -> Portuguese name).
+LANG_NAMES = {"pt": "Português", "en": "Inglês", "es": "Espanhol", "de": "Alemão", "fr": "Francês", "it": "Italiano",
+              "ja": "Japonês", "ko": "Coreano", "zh": "Chinês", "ru": "Russo", "ar": "Árabe", "hi": "Hindi",
+              "id": "Indonésio", "tr": "Turco", "nl": "Holandês", "pl": "Polonês", "vi": "Vietnamita", "th": "Tailandês",
+              "uk": "Ucraniano", "sv": "Sueco", "fil": "Filipino", "bn": "Bengali", "ta": "Tâmil", "te": "Telugu",
+              "ro": "Romeno", "cs": "Tcheco", "el": "Grego", "he": "Hebraico", "hu": "Húngaro", "da": "Dinamarquês",
+              "fi": "Finlandês", "no": "Norueguês", "ms": "Malaio", "fa": "Persa"}
+REGION_NAMES = {"BR": "Brasil", "PT": "Portugal", "US": "EUA", "GB": "Reino Unido", "DE": "Alemanha", "FR": "França",
+                "ES": "Espanha", "MX": "México", "CA": "Canadá", "IN": "Índia", "JP": "Japão", "AR": "Argentina",
+                "CN": "China", "TW": "Taiwan", "AU": "Austrália", "IT": "Itália", "RU": "Rússia", "KR": "Coreia"}
+
+
+def lang_label(code):
+    code = re.sub(r"-orig$", "", code)  # YouTube's automatic captions in the video's own language: "en-orig"
+    parts = code.replace("_", "-").split("-")
+    name = LANG_NAMES.get(parts[0].lower(), parts[0])
+    region = REGION_NAMES.get(parts[1].upper(), parts[1]) if len(parts) > 1 else ""
+    return "%s (%s)" % (name, region) if region else name
+
+
+def audio_tracks(url):
+    """Which audio languages does this video offer? (A dubbed YouTube video carries one track per language.)
+
+    Reads the format list with yt-dlp (nothing is downloaded). Returns {"tracks": [{"lang": "pt-BR", "label":
+    "Português (Brasil)", "original": False, "dubbed": True}], "subs": [manual subtitle codes], "error": ""}.
+    """
+    def done(tracks=None, subs=None, error="", out=""):
+        try:
+            with open(SITE_LOG, "w", encoding="utf-8") as f:
+                f.write("AUDIO TRACKS: %s\nERROR: %s\n\n%s\n" % (url, error, (out or "")[-3000:]))
+        except OSError:
+            pass
+        return {"type": "audioTracks", "url": url, "tracks": tracks or [], "subs": subs or [], "error": error}
+
+    if not YTDLP or not url:
+        return done(error="yt-dlp não encontrado" if not YTDLP else "sem endereço")
+    args = [YTDLP, "-J", "--no-playlist", "--no-warnings", "--skip-download", "--socket-timeout", "15", "--encoding", "utf-8"]
+    if DENO:
+        args += ["--js-runtimes", "deno:" + DENO]
+    args.append(url)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    try:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                creationflags=CREATE_NO_WINDOW, text=True, encoding="utf-8", errors="replace", env=env)
+    except Exception as e:
+        return done(error=str(e))
+    try:
+        out, err = proc.communicate(timeout=90)
+    except subprocess.TimeoutExpired:
+        kill_tree(proc)
+        try:
+            proc.communicate(timeout=5)
+        except Exception:
+            pass
+        return done(error="tempo esgotado")
+    try:
+        info = json.loads(out)
+    except Exception:
+        return done(error="não consegui ler as faixas", out=(err or out))
+    found = {}
+    for f in info.get("formats") or []:
+        lang = f.get("language")
+        if not lang or f.get("vcodec") != "none" or f.get("acodec") in (None, "none"):
+            continue
+        t = found.setdefault(lang, {"lang": lang, "label": lang_label(lang), "original": False, "dubbed": False})
+        note = (f.get("format_note") or "").lower()
+        t["original"] = t["original"] or "original" in note
+        t["dubbed"] = t["dubbed"] or "dubbed" in note
+    tracks = sorted(found.values(), key=lambda t: (not t["original"], t["label"]))
+    # Subtitles: the ones people made, plus the automatic caption in the video's own language ("xx-orig").
+    subs = [{"lang": k, "label": lang_label(k), "auto": False}
+            for k in sorted((info.get("subtitles") or {}).keys()) if k != "live_chat" and clean_lang(k)]
+    subs += [{"lang": k, "label": lang_label(k) + " · automática", "auto": True}
+             for k in sorted((info.get("automatic_captions") or {}).keys()) if k.endswith("-orig") and clean_lang(k)]
+    return done(tracks, subs, "", "%d faixas: %s; %d legendas" % (len(tracks), ", ".join(t["lang"] for t in tracks), len(subs)))
 
 
 def site_check(url):
@@ -742,6 +850,61 @@ def download_batch(msg):
             remove_stage(stage)
 
 
+def _srt_time(t):
+    h, m, rest = t.strip().split(":")
+    sec, ms = rest.replace(".", ",").split(",")
+    return ((int(h) * 60 + int(m)) * 60 + int(sec)) * 1000 + int(ms)
+
+
+def clean_rolling_srt(path):
+    """YouTube's automatic captions "roll": every cue repeats the previous line and a 10 ms cue repeats it again.
+    Rewrites the .srt with one new line per cue, no repeats. Safe to run twice (a clean file stays as it is)."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            raw = f.read().replace("\r\n", "\n")
+        cues = []
+        stamp = re.compile(r"^\s*(\d+:\d+:\d+[.,]\d+)\s*-->\s*(\d+:\d+:\d+[.,]\d+)")
+        cur = None
+        for line in raw.split("\n"):
+            m = stamp.match(line)
+            if m:
+                cur = [_srt_time(m.group(1)), _srt_time(m.group(2)), []]
+                cues.append(cur)
+            elif cur is not None and line.strip() and not line.strip().isdigit():
+                cur[2].append(line.strip())
+            elif cur is not None and line.strip().isdigit() and cur[2]:
+                pass  # the cue number of the next block
+        cues = [tuple(c) for c in cues]
+        out = []
+        for a, b, text in cues:
+            if b - a <= 50 or not text:  # the 10 ms "echo" cues
+                continue
+            line = text[-1]  # the newest line is the last one
+            if out and out[-1][2] == line:
+                out[-1] = (out[-1][0], b, line)
+                continue
+            out.append((a, b, line))
+        if not out:
+            return
+
+        def fmt(ms):
+            return "%02d:%02d:%02d,%03d" % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000)
+
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            for i, (a, b, line) in enumerate(out, 1):
+                f.write("%d\n%s --> %s\n%s\n\n" % (i, fmt(a), fmt(b), line))
+        log("SRT cleaned:", path, len(cues), "->", len(out), "cues")
+    except Exception as e:
+        log("SRT clean failed:", path, e)
+
+
+def clean_subs_of(video_path):
+    import glob
+    base = os.path.splitext(video_path)[0]
+    for f in glob.glob(glob.escape(base) + ".*.srt"):
+        clean_rolling_srt(f)
+
+
 def attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage, tempdir, cookies, i, total):
     """One try at one lesson from one address. Returns (True, {files, existed}), (False, {text})
     or (None, None) when cancelled."""
@@ -752,6 +915,12 @@ def attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage
     send({"type": "progress", "percent": 0, "item": i, "total": total, "current": current})
     log("ITEM %d/%d:" % (i, total), it.get("title"), url, "(plan B)" if attempt else "")
     dims = probe(one, run_folder, tempdir)
+    if clean_lang(one.get("audioLang")) and one.get("_lang"):
+        # A dubbed copy gets the language in its name, so it never replaces (or is skipped as) the original.
+        tag = " [%s]" % one["_lang"]
+        parts = list(parts[:-1]) + [parts[-1] + tag]
+        lesson = lesson + tag
+        one["outName"] = "/".join(parts)
     if dims:
         label = res_label(dims[0], dims[1])
         if label:
@@ -760,6 +929,12 @@ def attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage
         final = os.path.join(folder, *parts[:-1], "%s%s.%s" % (lesson, " [%s]" % label if label else "", ext))
         if msg.get("duplicates", "keep") == "keep" and os.path.exists(final):
             log("EXISTS, kept:", final)
+            if clean_lang(one.get("subLang")):
+                # The video is already there, but the subtitle was asked for now: fetch only the subtitle.
+                one["_subsOnly"] = True
+                run_once(one, folder, tempdir, cookies, False)
+                if one.get("subAuto"):
+                    clean_subs_of(final)
             save_subtitles(final, it.get("subtitles"), msg.get("referer"))
             return True, {"files": [final], "existed": 1}
     if _current["cancelled"]:
@@ -780,6 +955,8 @@ def attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage
             info["files"], existed = labelled, existed + dup
         # Subtitles go next to the video under its FINAL name ("Aula [1080p] (2).en.vtt").
         got = move_out(stage, folder) if stage else info["files"]
+        if got and one.get("subAuto") and clean_lang(one.get("subLang")):
+            clean_subs_of(got[-1])
         if got:
             save_subtitles(got[-1], it.get("subtitles"), msg.get("referer"))
         return True, {"files": got, "existed": existed}
@@ -977,6 +1154,8 @@ def main():
                 send(ytdlp_status())
             elif action == "siteCheck":
                 send(site_check(msg.get("url")))
+            elif action == "audioTracks":
+                send(audio_tracks(msg.get("url")))
             elif action == "ytdlpUpdate":
                 send(ytdlp_update())
             elif action == "download":

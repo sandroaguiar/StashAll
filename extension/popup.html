@@ -49,6 +49,16 @@
     <div class="label row">Vídeos nesta página <button id="pageRefresh" class="link">Procurar de novo</button></div>
     <div id="pageMsg" class="note">Procurando vídeos…</div>
     <ul id="pageList" class="mods" hidden></ul>
+    <div id="audioRow" hidden>
+      <label class="fld">Idioma do áudio
+        <select id="audioLang"><option value="">Original</option></select>
+      </label>
+      <label class="fld">Legenda (salva ao lado do vídeo)
+        <select id="subLang"><option value="">Nenhuma</option></select>
+      </label>
+      <div class="row"><button id="audioScan" class="link">Atualizar idiomas e legendas</button></div>
+      <div id="audioNote" class="note"></div>
+    </div>
     <button id="pageDownload" class="wide primary" hidden disabled>Baixar selecionados</button>
     <div class="note">Se o vídeo não aparecer, dê play nele e clique em <b>Procurar de novo</b>. Vídeos com DRM não podem ser baixados.</div>
   </section>

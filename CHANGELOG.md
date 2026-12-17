@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.7.0] - 2026-12-17
+
+### Adicionado
+- **YouTube: áudio dublado.** Em vídeos que têm várias faixas de áudio (dublagens), o popup consulta os idiomas sozinho e mostra o campo **Idioma do áudio**. O arquivo dublado leva o idioma no nome (`Título [pt-BR] [360p].mp4`), então não substitui o original. Se o vídeo não tiver o idioma escolhido, o áudio original é usado.
+- **YouTube: legendas.** O campo **Legenda** lista as legendas feitas por pessoas e a legenda automática no idioma original do vídeo. A escolhida é salva ao lado do vídeo, em `.srt` (`Título [360p].pt-BR.srt`). Se o vídeo já existir na pasta, só a legenda é baixada.
+- **Legenda automática limpa.** As legendas automáticas do YouTube repetem cada linha ("rolagem"); o helper as reescreve com uma frase por legenda, sem repetições.
+- O popup **lembra a última escolha** de áudio e de legenda, e o botão **Atualizar idiomas e legendas** refaz a consulta.
+- Nova ação `audioTracks` no helper, que lê as faixas e legendas do vídeo com o yt-dlp, sem baixar nada.
+
 ## [0.6.1] - 2026-12-17
 
 ### Adicionado

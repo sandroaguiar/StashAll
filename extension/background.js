@@ -23,7 +23,10 @@ async function getSettings() {
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   switch (msg.type) {
     case "batch":
-      startBatch({ title: msg.title, items: msg.items, referer: msg.referer }).then(() => reply({ ok: true }));
+      startBatch({ title: msg.title, items: msg.items, referer: msg.referer, audioLang: msg.audioLang || "", subLang: msg.subLang || "", subAuto: !!msg.subAuto }).then(() => reply({ ok: true }));
+      return true;
+    case "audioTracks":
+      audioTracks(msg.url).then(reply);
       return true;
     case "capture":
       saveCapture(msg.capture).then(() => reply({ ok: true }));
@@ -326,12 +329,22 @@ function updateBadge(jobs) {
   chrome.action.setBadgeText({ text: active ? String(active) : "" });
 }
 
+// Faixas de áudio de um vídeo (idiomas / dublagens). Guarda a última resposta por 30 min: a consulta leva alguns segundos.
+const audioCache = new Map();
+async function audioTracks(url) {
+  const c = audioCache.get(url);
+  if (c && Date.now() - c.ts < 30 * 60 * 1000) return c.res;
+  const res = await oneShot({ action: "audioTracks", url });
+  if (res && res.type === "audioTracks" && !res.error) audioCache.set(url, { ts: Date.now(), res });
+  return res;
+}
+
 async function startBatch(job, existingId) {
   const s = await getSettings();
   const folder = s.mode === "folder" ? s.folder || null : null;
   const id = existingId || Date.now() + "-" + Math.random().toString(36).slice(2, 6);
   await updateJob(id, {
-    title: job.title, items: job.items, referer: job.referer,
+    title: job.title, items: job.items, referer: job.referer, audioLang: job.audioLang || "", subLang: job.subLang || "", subAuto: !!job.subAuto,
     container: s.videoContainer, quality: s.videoQuality,
     status: folder ? "downloading" : "waiting", percent: 0, item: 0, total: job.items.length, current: "",
     error: "", detail: "", count: 0, existed: 0, failed: 0, failures: [], folder: "", file: "", ts: Date.now(),
@@ -389,6 +402,9 @@ async function startBatch(job, existingId) {
     action: "batch",
     items: job.items,
     referer: job.referer,
+    audioLang: job.audioLang || "",
+    subLang: job.subLang || "",
+    subAuto: !!job.subAuto,
     format: "video",
     container: s.videoContainer,
     quality: s.videoQuality,
@@ -414,7 +430,7 @@ async function retryJob(id) {
     items = j.items.filter((it) => bad.has(it.title));
   }
   if (!items.length) return;
-  await startBatch({ title: j.title, items, referer: j.referer }, id);
+  await startBatch({ title: j.title, items, referer: j.referer, audioLang: j.audioLang || "", subLang: j.subLang || "", subAuto: !!j.subAuto }, id);
 }
 
 async function fail(id, error, detail) {

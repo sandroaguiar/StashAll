@@ -534,8 +534,79 @@ function renderPageVideos() {
     ul.append(li);
   }
   $("#pageDownload").hidden = !all.length;
+  renderAudioRow();
   refreshPageButton();
 }
+
+// ---------- idioma do áudio (vídeos do YouTube com dublagem) ----------
+const isYouTube = (u) => /^https?:\/\/([a-z0-9-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(u || "");
+const audioUrl = () => (pageInfo && (pageInfo.dlUrl || pageInfo.url)) || "";
+
+function renderAudioRow() {
+  const yt = isYouTube(audioUrl());
+  $("#audioRow").hidden = !yt;
+  // Consulta sozinho, uma vez por vídeo aberto (o helper guarda a resposta por 30 min).
+  if (yt && pageInfo && !pageInfo.audioScanned) {
+    pageInfo.audioScanned = true;
+    scanAudio();
+  }
+}
+
+async function scanAudio() {
+  const u = audioUrl();
+  if (!u) return;
+  const note = $("#audioNote");
+  note.className = "note";
+  note.textContent = "Consultando as faixas de áudio… (leva alguns segundos)";
+  $("#audioScan").disabled = true;
+  const r = await send({ type: "audioTracks", url: u });
+  $("#audioScan").disabled = false;
+  if (audioUrl() !== u) return;
+  if (!r || r.error || r.type === "error") {
+    note.className = "note err";
+    note.textContent = "Não consegui consultar as faixas: " + ((r && r.error) || "sem resposta do helper") + ".";
+    return;
+  }
+  const sel = $("#audioLang");
+  sel.innerHTML = "";
+  const orig = r.tracks.find((t) => t.original);
+  const first = document.createElement("option");
+  first.value = "";
+  first.textContent = orig ? `Original (${orig.label})` : "Original";
+  sel.append(first);
+  r.tracks.filter((t) => !t.original).forEach((t) => {
+    const o = document.createElement("option");
+    o.value = t.lang;
+    o.textContent = t.label + (t.dubbed ? " · dublado" : "");
+    sel.append(o);
+  });
+  const ss = $("#subLang");
+  ss.innerHTML = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = "Nenhuma";
+  ss.append(none);
+  (r.subs || []).forEach((t) => {
+    const o = document.createElement("option");
+    o.value = (t.auto ? "auto:" : "sub:") + t.lang;
+    o.textContent = t.label;
+    ss.append(o);
+  });
+  // Lembra a última escolha (idioma do áudio e da legenda), se este vídeo a oferece.
+  const { audioPref } = await chrome.storage.local.get("audioPref");
+  if (audioPref) {
+    if ([...sel.options].some((o) => o.value === audioPref.audio)) sel.value = audioPref.audio;
+    if ([...ss.options].some((o) => o.value === audioPref.sub)) ss.value = audioPref.sub;
+  }
+  const n = r.tracks.length, ns = (r.subs || []).length;
+  note.textContent = (n > 1 ? `${n} idiomas de áudio. O arquivo dublado leva o idioma no nome, ex.: [pt-BR].` : "Uma única faixa de áudio.") +
+    ` ${ns ? ns + (ns === 1 ? " legenda disponível." : " legendas disponíveis.") : "Sem legendas."}`;
+}
+
+$("#audioScan").addEventListener("click", scanAudio);
+const saveAudioPref = () => chrome.storage.local.set({ audioPref: { audio: $("#audioLang").value, sub: $("#subLang").value } });
+$("#audioLang").addEventListener("change", saveAudioPref);
+$("#subLang").addEventListener("change", saveAudioPref);
 
 function selectedPageItems() {
   if (!pageInfo) return [];
@@ -562,7 +633,11 @@ $("#pageDownload").addEventListener("click", async () => {
     fallbacks: it.page ? media.slice(0, 2) : sel.length === 1 ? [pageInfo.dlUrl || pageInfo.url] : [],
   }));
   $("#pageDownload").disabled = true;
-  await send({ type: "batch", title: `${pageInfo.title} · ${plural(items.length, "vídeo", "vídeos")}`, items, referer: pageInfo.url });
+  const show = !$("#audioRow").hidden;
+  const audioLang = show ? $("#audioLang").value : "";
+  const sv = show ? $("#subLang").value : "";
+  const subLang = sv.replace(/^(auto|sub):/, ""), subAuto = sv.startsWith("auto:");
+  await send({ type: "batch", title: `${pageInfo.title} · ${plural(items.length, "vídeo", "vídeos")}`, items, referer: pageInfo.url, audioLang, subLang, subAuto });
   pageInfo.checked = [];
   pageInfo.touched = true;
   renderPageVideos();

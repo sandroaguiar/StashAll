@@ -19,6 +19,15 @@ Quando o yt-dlp conhece o site (YouTube, Rumble, Odysee, TikTok, Gab, BitChute�
 
 Marque e clique em **Baixar selecionados**. O vídeo vai para a pasta escolhida com o nome da página: `Título [720p].mp4`. Se o vídeo não aparecer, dê play nele e clique em **Procurar de novo**. Se a página usa DRM, o popup avisa: esse vídeo não pode ser baixado.
 
+## YouTube: áudio dublado e legendas
+
+Em vídeos do YouTube, o cartão **Vídeos nesta página** consulta sozinho os idiomas disponíveis (a consulta leva alguns segundos):
+
+- **Idioma do áudio**: vídeos com dublagem têm uma faixa por idioma. Escolha uma e o arquivo sai com o idioma no nome, por exemplo `Título [pt-BR] [360p].mp4`. Sem a faixa pedida, o áudio original é usado.
+- **Legenda**: legendas feitas por pessoas e a automática no idioma original, salvas ao lado do vídeo em `.srt`. As automáticas são limpas das repetições da "rolagem".
+
+A última escolha fica lembrada; **Atualizar idiomas e legendas** refaz a consulta.
+
 ## Cursos: três tipos de plataforma
 
 O StashAll reconhece três jeitos de as plataformas de curso entregarem as aulas. Cada plataforma atendida tem um leitor próprio em `extension/sites/`, ativado só no endereço dela (veja `content_scripts` no `manifest.json`).
