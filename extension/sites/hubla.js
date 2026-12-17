@@ -27,6 +27,8 @@
   const THUMB_RE = /stream-thumbnail\.hub\.la\/([0-9a-f]{32})/i;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const diag = []; // notas curtas da última captura (aparecem no aviso quando algo falha)
+  const usedSubs = new Set(); // vídeos já atribuídos a uma aula nesta captura
   const areaId = () => (location.pathname.match(/^\/m\/([^/]+)/) || [])[1] || "";
   const onCoursePage = () => /^\/m\/[^/]+\/(p|s)\//.test(location.pathname);
   const rowId = (row) => row.uid || "i" + (row.mn || 0) + "." + row.i;
@@ -55,6 +57,12 @@
       const m = r.name.match(MANIFEST_RE);
       if (m) out.push({ url: r.name, sub: jwtSub(m[1]), t: r.startTime });
     }
+    // O vídeo que já está aberto traz o mesmo endereço no <source> (a lista de pedidos do navegador é
+    // curta e pode já ter perdido esse pedido, por exemplo depois de recarregar a página).
+    document.querySelectorAll("video source[src]").forEach((s) => {
+      const m = s.src.match(MANIFEST_RE);
+      if (m && !out.some((x) => x.url === s.src)) out.push({ url: s.src, sub: jwtSub(m[1]), t: -1, dom: true });
+    });
     return out;
   }
 
@@ -271,8 +279,12 @@
     const t0 = Date.now();
     while (Date.now() - t0 < WAIT_MS) {
       if (!(await getAuto())) return { stopped: true };
-      const list = manifests().filter((x) => x.t >= since);
-      const hit = uid ? list.find((x) => x.sub === uid) : list[list.length - 1];
+      const all = manifests();
+      // Com o código do vídeo conhecido, qualquer manifesto dele serve (inclusive o do <source> da aula aberta).
+      let hit = uid ? all.find((x) => x.sub === uid && (x.t >= since || x.dom)) : all.filter((x) => x.t >= since).pop();
+      // Sem o código da miniatura e sem pedido novo: a aula clicada já era a aberta, e o vídeo é o que está
+      // na página (desde que não tenha sido dado a outra aula nesta captura).
+      if (!hit && !uid && Date.now() - t0 > 5000) hit = all.find((x) => x.dom && !usedSubs.has(x.sub));
       if (hit) return { hit };
       await sleep(400);
     }
@@ -282,7 +294,7 @@
   async function finish(st) {
     await setAuto(null);
     chrome.runtime.sendMessage({
-      type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title, since: st.started,
+      type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title, since: st.started, att: st.att, diag: diag.slice(0, 6).join(" | "),
       label: st.moduleN ? "" : "curso inteiro", referer: st.referer, captured: st.done.length + st.skipped, failed: st.failed,
     });
   }
@@ -327,6 +339,87 @@
         ...(extra || {}),
       },
     });
+  }
+
+  // ---------------- anexos da aula (botão "Baixar") ----------------
+  // O observador sites/hubla-capture.js (no contexto da página) engole o salvamento do navegador e
+  // devolve os bytes do arquivo que a página já recebeu; aqui eles seguem, em pedaços, para o helper.
+  function waitFile(ms) {
+    return new Promise((resolve) => {
+      const done = (v) => {
+        clearTimeout(timer);
+        window.removeEventListener("message", on);
+        resolve(v);
+      };
+      const on = (e) => {
+        if (e.source !== window || !e.data || e.data.stashall !== "hubla-file") return;
+        done(e.data.error ? null : e.data);
+      };
+      const timer = setTimeout(() => done(null), ms);
+      window.addEventListener("message", on);
+    });
+  }
+
+  function toB64(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+
+  async function sendFile(st, mod, f) {
+    const bytes = new Uint8Array(f.buffer);
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const CH = 384 * 1024;
+    for (let off = 0, seq = 0; off === 0 || off < bytes.length; off += CH, seq++) {
+      const r = await chrome.runtime.sendMessage({
+        type: "saveAttachment", id, seq, last: off + CH >= bytes.length, name: f.name || "anexo",
+        course: st.course, module: mod.title, moduleN: mod.n, data: toB64(bytes.subarray(off, off + CH)),
+      });
+      if (!r || r.type === "error" || r.error) throw new Error((r && r.error) || "sem resposta do helper");
+      if (r.skip) return { existed: true };
+    }
+    return { existed: false };
+  }
+
+  // Botões "Baixar" de anexos na aula aberta: o texto ao redor mostra o tamanho do arquivo (529 KB…).
+  function attachmentButtons() {
+    const hasSize = (b) => {
+      let p = b;
+      for (let k = 0; k < 4 && p; k++, p = p.parentElement) if (/\d\s?(KB|MB|GB)\b/i.test(p.innerText || "")) return true;
+      return false;
+    };
+    // O botão tem um ícone dentro, então vale o texto do próprio elemento (não só "sem filhos").
+    const own = (e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim();
+    return [...document.querySelectorAll("*")].filter((e) => own(e) === "Baixar" && hasSize(e));
+  }
+
+  async function grabAttachments(st, mod) {
+    const out = { saved: 0, existed: 0, failed: 0 };
+    const btns = attachmentButtons();
+    if (!btns.length) return out;
+    window.postMessage({ stashall: "hubla-arm", on: true }, location.origin);
+    await sleep(100);
+    try {
+      for (const b of btns) {
+        const waiting = waitFile(30000);
+        b.click();
+        const f = await waiting;
+        if (!f) {
+          out.failed++;
+          continue;
+        }
+        try {
+          const r = await sendFile(st, mod, f);
+          if (r.existed) out.existed++;
+          else out.saved++;
+        } catch (_) {
+          out.failed++;
+        }
+      }
+    } finally {
+      window.postMessage({ stashall: "hubla-arm", on: false }, location.origin);
+    }
+    return out;
   }
 
   // ---------------- captura ----------------
@@ -427,6 +520,8 @@
       host: location.hostname, courseId: areaId(), course, moduleN: all ? 0 : mod.n,
       title: all ? course : `${course} · ${mod.title}`, referer: location.origin + "/",
       phase: "lendo", queue: [], index: 0, total: 0, skipped: 0, done: [], failed: [], started: Date.now(),
+      att: { saved: 0, existed: 0, failed: 0 },
+      attOk: (await chrome.storage.local.get(["mode", "folder"]).then((s) => s.mode === "folder" && !!s.folder).catch(() => false)),
     };
     await setAuto(st);
     run(st, all, mod).catch(() => {}); // segue em segundo plano; o popup acompanha pelo estado guardado
@@ -462,6 +557,9 @@
           else jobs.push({ mod, row });
         }
       }
+      diag.length = 0;
+      usedSubs.clear();
+      diag.push(`módulos ${mods.length}, linhas ${[...rowsByMod.values()].reduce((a, r) => a + r.length, 0)}, a capturar ${jobs.length}, já capturadas ${skipped}`);
       let cur = await getAuto();
       if (!cur) return;
       Object.assign(cur, {
@@ -481,13 +579,21 @@
         const now = await getAuto();
         if (!now) return;
         if (r.hit) {
+          if (r.hit.sub) usedSubs.add(r.hit.sub);
+          if (!row.uid && r.hit.sub) row.uid = r.hit.sub; // a captura passa a ter o mesmo id de uma feita com a miniatura
           await sendCapture(st, mod, row, r.hit.url, await readSubtitles(r.hit.sub));
           now.done.push(mod.n + ":" + rowId(row));
+          if (now.attOk) {
+            const a = await grabAttachments(now, mod);
+            if (a.saved || a.existed || a.failed) diag.push(`anexos de ${lessonLabel(mod, row)}: salvos ${a.saved}, já existiam ${a.existed}, falhas ${a.failed}`);
+            now.att = { saved: (now.att.saved || 0) + a.saved, existed: (now.att.existed || 0) + a.existed, failed: (now.att.failed || 0) + a.failed };
+          }
         } else if (r.doc) {
           await sendCapture(st, mod, row, r.doc.url, [], { kind: "file", ext: r.doc.ext });
           now.done.push(mod.n + ":" + rowId(row));
         } else {
           now.failed.push(lessonLabel(mod, row));
+          diag.push(`falhou ${lessonLabel(mod, row)}: código ${row.uid ? "ok" : "sem"}, manifestos ${manifests().length}, <source> ${document.querySelectorAll("video source[src]").length}`);
         }
         pauseVideos();
         now.index = k + 1;
@@ -499,7 +605,7 @@
     } catch (e) {
       await setAuto(null);
       chrome.runtime.sendMessage({
-        type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title, since: st.started,
+        type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title, since: st.started, diag: diag.slice(0, 6).join(" | "),
         label: st.moduleN ? "" : "curso inteiro", referer: st.referer, captured: 0, failed: ["erro: " + e.message],
       });
     }

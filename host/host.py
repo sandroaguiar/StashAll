@@ -561,6 +561,55 @@ def save_subtitles(video_path, subtitles, referer=None):
             log("SUBTITLE FAILED:", src, e)
 
 
+_att = {}
+
+
+def save_chunk(msg):
+    """One piece of a lesson attachment (base64). The first piece decides the destination:
+    <folder>\\Course\\NN - Module\\Anexos\\name. Answers {"type":"saved"} when the file is complete,
+    {"type":"saved","skip":true} when it already exists (the extension then stops sending)."""
+    import base64
+    aid = str(msg.get("id") or "")
+    seq = int(msg.get("seq") or 0)
+    if seq == 0:
+        folder = msg.get("folder")
+        if not folder:
+            send({"type": "error", "error": "Defina uma Pasta fixa para salvar anexos."})
+            return
+        base, ext = os.path.splitext(str(msg.get("name") or "anexo"))
+        ext = re.sub(r"[^A-Za-z0-9.]", "", ext)[:10]
+        parts = [safe_name(msg.get("course"), 80) if msg.get("course") else None,
+                 "%02d - %s" % (int(msg.get("moduleN") or 0), safe_name(msg.get("module"), 80)) if msg.get("module") else None,
+                 "Anexos"]
+        dest_dir = os.path.join(folder, *[p for p in parts if p])
+        os.makedirs(dest_dir, exist_ok=True)
+        dest = os.path.join(dest_dir, safe_name(base, 100) + ext)
+        if os.path.exists(dest):
+            if msg.get("duplicates", "keep") == "keep":
+                log("EXISTS, kept (attachment):", dest)
+                send({"type": "saved", "skip": True, "existed": True, "path": dest})
+                return
+            n = 2
+            while os.path.exists(os.path.join(dest_dir, "%s (%d)%s" % (safe_name(base, 100), n, ext))):
+                n += 1
+            dest = os.path.join(dest_dir, "%s (%d)%s" % (safe_name(base, 100), n, ext))
+        _att[aid] = dest
+        open(dest + ".part", "wb").close()
+    dest = _att.get(aid)
+    if not dest:
+        send({"type": "error", "error": "Anexo fora de ordem."})
+        return
+    with open(dest + ".part", "ab") as f:
+        f.write(base64.b64decode(msg.get("data") or ""))
+    if msg.get("last"):
+        os.replace(dest + ".part", dest)
+        _att.pop(aid, None)
+        log("ATTACHMENT:", dest)
+        send({"type": "saved", "path": dest})
+    else:
+        send({"type": "chunk-ok", "seq": seq})
+
+
 def download_file(it, folder, parts, lesson, msg):
     """A document (PDF…) at a signed address: saved as "NN - Title.pdf" in the module folder.
     Returns (path, 1 if it already existed else 0)."""
@@ -936,6 +985,8 @@ def main():
             elif action == "batch":
                 worker = threading.Thread(target=_safe_download, args=(msg, download_batch), daemon=True)
                 worker.start()
+            elif action == "saveChunk":
+                save_chunk(msg)
             elif action == "cancel":
                 _current["cancelled"] = True
                 if _current["proc"]:

@@ -50,6 +50,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     case "pickFolder":
       pickFolder(msg.initial, msg.title).then(reply);
       return true;
+    case "saveAttachment":
+      saveAttachment(msg).then(reply);
+      return true;
     case "reveal":
       oneShot({ action: "reveal", path: msg.path, folder: msg.folder }).then(reply);
       return true;
@@ -96,12 +99,14 @@ function clearCaptures(host, courseId) {
 // The content script finished opening every lesson of a course: download what was captured.
 async function autoCaptureDone(m) {
   await captureQueue;
+  if (m.diag) await chrome.storage.local.set({ hublaDiag: { text: String(m.diag), ts: Date.now() } });
   const { captures = [] } = await chrome.storage.local.get("captures");
   const list = captures
     // Com "since": só o que foi capturado nesta rodada ou reaproveitado (até 2 h antes); sobras velhas, de links já vencidos, ficam de fora.
     .filter((c) => c.host === m.host && String(c.courseId) === String(m.courseId) && (!m.moduleN || c.moduleN === m.moduleN) && (!m.since || c.ts >= m.since - 2 * 3600 * 1000))
     .sort((a, b) => (a.moduleN || 0) - (b.moduleN || 0) || (a.n || 999) - (b.n || 999) || a.ts - b.ts);
-  if (!list.length) return notify("Nada capturado", `${m.title}: nenhum vídeo nem documento foi capturado.`);
+  if (!list.length)
+    return notify("Nada capturado", `${m.title}: nenhum vídeo nem documento foi capturado.` + (m.diag ? ` [${String(m.diag).slice(0, 300)}]` : ""));
   const items = list.map((c, i) => ({
     url: c.url, course: c.course, module: c.module || "", moduleN: c.moduleN || 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
     kind: c.kind || "", ext: c.ext || "",
@@ -113,6 +118,13 @@ async function autoCaptureDone(m) {
       "Algumas aulas não foram capturadas",
       `${m.failed.length} aula(s) não revelaram o vídeo` + (nomes.length ? ": " + nomes.join("; ") + (m.failed.length > nomes.length ? "…" : "") : "") + '. Abra-as à mão e use "Baixar capturadas".'
     );
+  }
+  if (m.att && (m.att.saved || m.att.existed || m.att.failed)) {
+    const p = [];
+    if (m.att.saved) p.push(`${m.att.saved} anexo(s) salvo(s) em "Anexos"`);
+    if (m.att.existed) p.push(`${m.att.existed} já existia(m)`);
+    if (m.att.failed) p.push(`${m.att.failed} não pôde(ram) ser salvo(s)`);
+    notify("Anexos das aulas", `${m.title}: ${p.join(" · ")}.`);
   }
   await startBatch({ title: `${m.title}${m.label === "" ? "" : " · " + (m.label || "curso inteiro")}`, items, referer: m.referer });
 }
@@ -215,6 +227,49 @@ function pickFolder(initial, title) {
       end({ type: "error", error: err || "O helper fechou inesperadamente." });
     });
     port.postMessage({ action: "pickFolder", initial, title });
+  });
+}
+
+// Anexo de aula (Hubla): os bytes chegam em pedaços do content script; cada anexo usa uma conexão
+// própria com o helper, que grava em  <pasta fixa>\Curso\NN - Módulo\Anexos\nome.
+const attachments = new Map();
+async function saveAttachment(m) {
+  const s = await chrome.storage.local.get(["mode", "folder", "duplicates"]);
+  if (s.mode !== "folder" || !s.folder) return { type: "error", error: "Defina uma Pasta fixa para salvar anexos." };
+  return new Promise((resolve) => {
+    let a = attachments.get(m.id);
+    const finish = (r) => {
+      attachments.delete(m.id);
+      try { a.port.disconnect(); } catch (_) {}
+      resolve(r);
+    };
+    if (!a) {
+      let port;
+      try {
+        port = chrome.runtime.connectNative(HOST);
+      } catch (e) {
+        return resolve({ type: "error", error: String(e) });
+      }
+      a = { port, waiter: null };
+      attachments.set(m.id, a);
+      port.onMessage.addListener((r) => {
+        if (r.type === "alive") return;
+        const w = a.waiter;
+        a.waiter = null;
+        if (w) w(r);
+      });
+      port.onDisconnect.addListener(() => {
+        const w = a.waiter;
+        a.waiter = null;
+        attachments.delete(m.id);
+        if (w) w({ type: "error", error: "O helper fechou inesperadamente." });
+      });
+    }
+    a.waiter = (r) => (r.type === "error" || r.skip || m.last ? finish(r) : resolve(r));
+    a.port.postMessage({
+      action: "saveChunk", id: m.id, seq: m.seq, last: m.last, folder: s.folder, duplicates: s.duplicates || "keep",
+      course: m.course, module: m.module, moduleN: m.moduleN, name: m.name, data: m.data,
+    });
   });
 }
 

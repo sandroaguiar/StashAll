@@ -132,9 +132,19 @@ async function capturedLessons() {
     .sort((a, b) => (a.moduleN || 0) - (b.moduleN || 0) || (a.n || 999) - (b.n || 999) || a.ts - b.ts);
 }
 
+async function showDiag() {
+  const el = $("#capDiag");
+  if (!el) return;
+  const { hublaDiag } = await chrome.storage.local.get("hublaDiag");
+  const fresh = hublaDiag && hublaDiag.text && Date.now() - hublaDiag.ts < 30 * 60 * 1000;
+  el.hidden = !fresh;
+  if (fresh) el.textContent = "Última captura: " + hublaDiag.text;
+}
+
 async function renderCapture(res) {
   if (res) capture = res;
   if (!capture) return;
+  showDiag();
   course = null;
   $("#courseMsg").hidden = true;
   $("#courseBox").hidden = true;

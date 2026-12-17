@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.6.1] - 2026-12-17
+
+### Adicionado
+- **Hubla: anexos das aulas (botão "Baixar") agora são salvos.** Ao capturar uma aula, o StashAll clica no "Baixar" de cada anexo, recolhe o arquivo que a própria página recebe (sem pedidos próprios nem credenciais) e o grava em `Curso\NN - Módulo\Anexos\nome original`, com o nome do arquivo no site. O download do navegador é bloqueado só nesse clique, para o arquivo não ser salvo duas vezes. Vale para o curso inteiro e para o módulo; exige a opção **Pasta fixa**. Um aviso diz quantos anexos foram salvos.
+
+### Corrigido
+- **Hubla: a aula que já está aberta não era capturada** quando a lista de pedidos do navegador já tinha perdido o endereço do vídeo (por exemplo, depois de recarregar a página) e a linha da aula ainda não tinha miniatura. O endereço agora também é lido do próprio vídeo da página.
+- O popup mostra, por 30 minutos, a linha "Última captura: …" com o resumo do que foi lido e capturado, útil para entender por que uma aula falhou.
+
 ## [0.6.0] - 2026-12-17
 
 ### Adicionado

@@ -74,7 +74,7 @@ Os links dos vídeos **expiram em algumas horas**: baixe logo depois de capturar
    - **Capturar e baixar o curso inteiro**: o StashAll lê a lista de módulos, abre um de cada vez e percorre todas as aulas; ou
    - **Capturar e baixar o módulo N**: só o módulo que está **expandido** na lista lateral (expanda antes o módulo que quer).
 3. O StashAll abre as aulas uma a uma nesta aba (cada aula leva alguns segundos), captura o vídeo de cada uma e, no fim, baixa tudo para `Curso\NN - Módulo\NN - Aula [resolução].mp4`. A **legenda em português** da aula (quando existe) vem ao lado, como `Aula [resolução].pt-br.vtt`.
-4. Conteúdos do tipo **Páginas** (documentos em PDF exibidos dentro do site) também são baixados, como `Curso\NN - Módulo\NN - Título.pdf`. Publicações de texto e anexos de aula (botão "Baixar") ainda não são baixados.
+4. Conteúdos do tipo **Páginas** (documentos em PDF exibidos dentro do site) também são baixados, como `Curso\NN - Módulo\NN - Título.pdf`. Os **anexos de aula** (botão "Baixar" abaixo do vídeo) vão para `Curso\NN - Módulo\Anexos\nome original`, mas só com a opção **Pasta fixa** ligada. Publicações de texto não são baixadas.
 5. Aulas capturadas há menos de 2 horas são reaproveitadas, e o botão **Parar** interrompe. Deixe a aba aberta até terminar.
 6. Para capturar só um módulo, **abra uma aula dele** (clique na aula): a lista de módulos à direita só aparece dentro da aula, não na listagem do módulo.
 
@@ -84,7 +84,8 @@ Os endereços dos vídeos **expiram em algumas horas**: o download começa logo 
 
 1. **Leitores dos sites** (`extension/sites/`):
    - `bunny-course.js`: lê o bloco de dados do curso (`courseData`: módulos → aulas → endereço do vídeo no Bunny) que vem na própria página da aula, sem clicar em nada.
-   - `hubla.js`: percorre o módulo aberto (ou todos os módulos) na lista lateral, clica em cada aula e lê, na lista de pedidos que o navegador já fez, o manifesto HLS da aula (casando o código do vídeo com o da miniatura) e o endereço da legenda que a própria página já tem. Para documentos, lê o endereço do arquivo na miniatura da linha. Não faz pedidos próprios e não usa credenciais.
+   - `hubla.js`: percorre o módulo aberto (ou todos os módulos) na lista lateral, clica em cada aula e lê, na lista de pedidos que o navegador já fez, o manifesto HLS da aula (casando o código do vídeo com o da miniatura) e o endereço da legenda que a própria página já tem. Para documentos, lê o endereço do arquivo na miniatura da linha.
+   - `hubla-capture.js` (roda no contexto da página): só quando a extensão clica no "Baixar" de um anexo, pega os bytes que a própria página já recebeu (e engole o salvamento do navegador, para o arquivo não ir também para Downloads). A extensão os passa ao helper em pedaços. Não faz pedidos próprios e não usa credenciais.
    - `docebo-capture.js` + `docebo.js`: observam as respostas que a página da Docebo já recebe (o curso e o `/play` de cada aula aberta) e guardam o vídeo e a legenda. Não fazem pedidos próprios e não usam credenciais.
 2. **Vídeos nesta página**: o fundo da extensão anota as respostas de vídeo que cada aba recebe (`webRequest`, só leitura), e o popup procura vídeos e players na página aberta (`scripting`).
 3. **Helper** (`host\host.py`), registrado no Windows como *native messaging host* (`com.stashall.host`): recebe a lista e roda o yt-dlp aula por aula, com `--referer` do site (o player do Bunny só atende pedidos vindos do próprio curso).
