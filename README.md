@@ -94,7 +94,7 @@ Os endereços dos vídeos **expiram em algumas horas**: o download começa logo 
 
 - Windows 10 ou 11.
 - **Python 3** com tcl/tk ([python.org](https://www.python.org/downloads/)).
-- **Stacher7** instalado e aberto pelo menos uma vez. Sem ele, o `setup.bat` oferece baixar yt-dlp, ffmpeg e deno para a pasta `tools`.
+- **[Stacher7](https://stacher.io)** instalado e aberto pelo menos uma vez (é de onde o StashAll usa o yt-dlp e o ffmpeg). Sem ele, o `setup.bat` oferece baixar yt-dlp, ffmpeg e deno para a pasta `tools`.
 - **Firefox 142 ou mais novo**, ou um navegador Chromium.
 
 ## Instalação
