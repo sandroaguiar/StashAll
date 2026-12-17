@@ -129,7 +129,7 @@ async function capturedLessons() {
   const { captures = [] } = await chrome.storage.local.get("captures");
   return captures
     .filter((c) => c.host === capture.host && String(c.courseId) === String(capture.course.id))
-    .sort((a, b) => (a.n || 999) - (b.n || 999) || a.ts - b.ts);
+    .sort((a, b) => (a.moduleN || 0) - (b.moduleN || 0) || (a.n || 999) - (b.n || 999) || a.ts - b.ts);
 }
 
 async function renderCapture(res) {
@@ -145,13 +145,13 @@ async function renderCapture(res) {
   const list = await capturedLessons();
   $("#capCount").textContent = capture.total
     ? `Aulas capturadas: ${list.length} de ${capture.total}`
-    : `Aulas capturadas: ${list.length}` + (list.length ? "" : " (recarregue a página da aula com F5 antes de abrir as aulas, para o StashAll saber a ordem delas)");
+    : `Aulas capturadas: ${list.length}` + (list.length || capture.noHint ? "" : " (recarregue a página da aula com F5 antes de abrir as aulas, para o StashAll saber a ordem delas)");
   const ul = $("#captured");
   ul.textContent = "";
   ul.hidden = !list.length;
   for (const c of list) {
     const li = el("li", Date.now() - c.ts > 3 * 3600 * 1000 ? "old" : "");
-    li.append(el("span", "mt", `${c.n ? String(c.n).padStart(2, "0") + " · " : ""}${c.title}`), el("span", "age", ago(c.ts)));
+    li.append(el("span", "mt", `${c.n ? (c.moduleN ? String(c.moduleN).padStart(2, "0") + "." : "") + String(c.n).padStart(2, "0") + " · " : ""}${c.title}`), el("span", "age", ago(c.ts)));
     li.title = c.subtitles && c.subtitles.length ? "Com legenda: " + c.subtitles.map((s) => s.label || s.lang).join(", ") : "";
     ul.append(li);
   }
@@ -166,25 +166,32 @@ async function renderCapture(res) {
   $("#autoBox").hidden = !!running;
   if (running) {
     const cur = Math.min(st.index + 1, st.queue.length);
-    $("#autoText").textContent = `Capturando aula ${cur} de ${st.queue.length}` + (st.skipped ? ` (${st.skipped} já capturadas)` : "") + "…";
+    $("#autoText").textContent = st.phase === "lendo"
+      ? "Lendo a lista de aulas dos módulos…"
+      : `Capturando aula ${cur} de ${st.queue.length}` + (st.skipped ? ` (${st.skipped} já capturadas)` : "") + "…";
   } else {
-    $("#autoStart").disabled = !capture.known;
+    $("#autoStart").disabled = capture.autoDisabled !== undefined ? capture.autoDisabled : !capture.known;
+    $("#autoStartAll").hidden = !capture.autoAllLabel;
+    $("#autoStartAll").disabled = false;
+    if (capture.autoAllLabel) $("#autoStartAll").textContent = capture.autoAllLabel;
     $("#autoStart").textContent = capture.autoLabel || (capture.total ? `Capturar e baixar o curso inteiro (${plural(capture.total, "aula", "aulas")})` : "Capturar e baixar o curso inteiro");
   }
 }
 
-$("#autoStart").addEventListener("click", async () => {
+async function autoStart(btnId, scope) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
-  $("#autoStart").disabled = true;
-  chrome.tabs.sendMessage(tab.id, { type: "stashallAutoStart" }, (res) => {
+  $(btnId).disabled = true;
+  chrome.tabs.sendMessage(tab.id, { type: "stashallAutoStart", scope }, (res) => {
     if (chrome.runtime.lastError || !res) return courseMessage("Não consegui falar com a página. Recarregue-a (F5) e tente de novo.");
     if (res.error) {
       $("#capCount").textContent = res.error;
-      $("#autoStart").disabled = false;
+      $(btnId).disabled = false;
     }
   });
-});
+}
+$("#autoStart").addEventListener("click", () => autoStart("#autoStart", "module"));
+$("#autoStartAll").addEventListener("click", () => autoStart("#autoStartAll", "all"));
 $("#autoStop").addEventListener("click", () => chrome.storage.local.remove("stashallAuto"));
 
 $("#capDownload").addEventListener("click", async () => {

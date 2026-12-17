@@ -1,21 +1,25 @@
 // StashAll — leitor de cursos da área de membros Hubla (app.hub.la). Roda no contexto da extensão.
 //
-// A Hubla é uma página de uma só tela (SPA): a lista lateral mostra os módulos, e as aulas de um
-// módulo só aparecem quando ele é aberto. Cada aula só revela o seu vídeo (HLS do Cloudflare
-// Stream, com um endereço assinado que vale por algumas horas) quando é aberta e começa a carregar.
+// A Hubla é uma página de uma só tela (SPA): a lista lateral é um acordeão de módulos, e tanto os
+// módulos quanto as aulas de cada módulo só são desenhados quando estão perto da tela. Cada aula
+// só revela o seu vídeo (HLS do Cloudflare Stream, com um endereço assinado que vale por algumas
+// horas) quando é aberta e começa a carregar.
 //
-// Versão 0.5.7 — MÓDULO ABERTO: o popup pede, e este script percorre as aulas do módulo que está
-// expandido: clica em cada uma, espera o player pedir o manifesto (.../manifest/video.m3u8) e o
-// guarda na lista de capturas da extensão. No fim, a extensão baixa tudo.
+// Dois modos, pedidos pelo popup:
+//  • módulo aberto (0.5.7): percorre as aulas do módulo que está expandido;
+//  • curso inteiro (0.5.8): lê a lista de todos os módulos, abre um a um e percorre as aulas.
+// Em ambos: clica em cada aula, espera o player pedir o manifesto (.../manifest/video.m3u8), guarda
+// a captura na lista da extensão e, no fim, a extensão baixa tudo.
 //
-// O que o script lê: o texto e a miniatura das linhas da lista lateral, e a lista de pedidos que o
-// navegador já fez (performance.getEntriesByType). Não faz pedidos próprios e não lê credenciais.
+// O que o script lê: o texto e a miniatura da lista lateral, e a lista de pedidos que o navegador
+// já fez (performance.getEntriesByType). Não faz pedidos próprios e não lê credenciais.
 (() => {
   if (window.__stashallHubla) return;
   window.__stashallHubla = true;
 
   const SITE = "Hubla";
   const AUTO_KEY = "stashallAuto";
+  const TOTALS_KEY = "hublaTotals"; // área -> total de conteúdos do curso (visto na última leitura completa)
   const RECENT_MS = 2 * 3600 * 1000; // capturas mais novas que isso são reaproveitadas
   const WAIT_MS = 25000; // quanto esperar o vídeo de cada aula
   // Manifesto mestre do Cloudflare Stream: https://<host>/<token JWT>/manifest/video.m3u8
@@ -25,6 +29,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const areaId = () => (location.pathname.match(/^\/m\/([^/]+)/) || [])[1] || "";
   const onCoursePage = () => /^\/m\/[^/]+\/(p|s)\//.test(location.pathname);
+  const rowId = (row) => row.uid || "i" + row.i;
 
   try {
     performance.setResourceTimingBufferSize(3000); // os pedaços do vídeo enchem o padrão (250) rápido
@@ -70,17 +75,111 @@
     return best || (document.title || "Curso").trim() || "Curso";
   }
 
+  function scrollerOf(el) {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const oy = getComputedStyle(p).overflowY;
+      if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight + 4) return p;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+
+  const headers = () => [...document.querySelectorAll("h3 > button")];
+
+  function sidebarScroller() {
+    const b = headers()[0];
+    return b ? scrollerOf(b) : null;
+  }
+
+  // Número, título e total de conteúdos de um módulo, lidos do cabeçalho dele.
+  function headerInfo(btn) {
+    const n = parseInt(((btn.querySelector(".font-semibold > span") || {}).textContent || "").trim(), 10) || 0;
+    const title = ((btn.querySelector("h4") || {}).textContent || "").trim() || "Módulo " + n;
+    // O total vem do próprio "N conteúdo(s)": ler o texto do botão inteiro cola o número no fim do título ("MED 2.0" + "4").
+    const cnt = [...btn.querySelectorAll("span")].find((s) => /conte[úu]do/i.test(s.textContent || ""));
+    const total = parseInt((((cnt && cnt.textContent) || "").match(/(\d+)/) || [])[1] || "0", 10);
+    return { n, title, total };
+  }
+
   // O módulo expandido na lista lateral.
   function openModule() {
     const btn = document.querySelector('h3 > button[aria-expanded="true"]');
-    if (!btn) return null;
-    const item = btn.closest("h3").parentElement;
-    const region = item.querySelector('[role="region"]');
-    if (!region) return null;
-    const n = parseInt(((btn.querySelector(".font-semibold > span") || {}).textContent || "").trim(), 10) || 0;
-    const title = ((btn.querySelector("h4") || {}).textContent || "").trim() || "Módulo " + n;
-    const total = parseInt(((btn.textContent || "").match(/(\d+)\s*conte[úu]do/i) || [])[1] || "0", 10);
-    return { btn, region, n, title, total };
+    return btn ? headerInfo(btn) : null;
+  }
+
+  // Todos os módulos do curso: a lista lateral só desenha os que estão perto da tela, então rola até o fim.
+  async function listModules() {
+    const mods = new Map();
+    const sc = sidebarScroller();
+    if (!sc) return [];
+    const start = sc.scrollTop;
+    const read = () =>
+      headers().forEach((b) => {
+        const m = headerInfo(b);
+        if (m.n && !mods.has(m.n)) mods.set(m.n, m);
+      });
+    sc.scrollTop = 0;
+    await sleep(400);
+    for (let pass = 0; pass < 100; pass++) {
+      read();
+      const before = sc.scrollTop;
+      sc.scrollBy(0, Math.max(200, Math.floor(sc.clientHeight * 0.6)));
+      await sleep(350);
+      if (Math.abs(sc.scrollTop - before) < 2) {
+        read();
+        break;
+      }
+    }
+    sc.scrollTop = start;
+    return [...mods.values()].sort((a, b) => a.n - b.n);
+  }
+
+  // A Hubla redesenha a lista lateral a cada troca de aula: elementos guardados antes deixam de estar
+  // na página. Por isso o módulo é reencontrado (por número e título) a cada uso, rolando a lista se preciso.
+  const headerNow = (mod) => headers().find((b) => {
+    const i = headerInfo(b);
+    return i.n === mod.n && i.title === mod.title;
+  });
+
+  async function findHeader(mod) {
+    let b = headerNow(mod);
+    if (b) return b;
+    const sc = sidebarScroller();
+    if (!sc) return null;
+    sc.scrollTop = 0;
+    await sleep(300);
+    for (let pass = 0; pass < 100; pass++) {
+      b = headerNow(mod);
+      if (b) return b;
+      const before = sc.scrollTop;
+      sc.scrollBy(0, Math.max(200, Math.floor(sc.clientHeight * 0.6)));
+      await sleep(300);
+      if (Math.abs(sc.scrollTop - before) < 2) return headerNow(mod) || null;
+    }
+    return null;
+  }
+
+  const regionOf = (b) => b.closest("h3").parentElement.querySelector('[role="region"]');
+
+  // A região de aulas do módulo (abre o módulo se estiver fechado).
+  async function liveRegion(mod) {
+    for (let k = 0; k < 4; k++) {
+      let b = await findHeader(mod);
+      if (b) {
+        if (b.getAttribute("aria-expanded") !== "true") {
+          b.click();
+          await sleep(700);
+          b = headerNow(mod) || b;
+        }
+        for (let w = 0; w < 12; w++) {
+          const bb = headerNow(mod);
+          const r = bb && bb.getAttribute("aria-expanded") === "true" ? regionOf(bb) : null;
+          if (r && r.querySelector("[data-index]")) return r;
+          await sleep(300);
+        }
+      }
+      await sleep(400);
+    }
+    return null;
   }
 
   // As linhas de aula que estão desenhadas agora (a lista só desenha as que cabem na tela).
@@ -91,35 +190,31 @@
       if (isNaN(i)) return;
       const img = d.querySelector("img");
       const uid = ((img && img.src) || "").match(THUMB_RE);
+      // O mesmo elemento mostra "21 min" nos vídeos e o tipo ("Publicação", "Páginas"…) nos outros conteúdos.
+      const dur = ((d.querySelector('[data-testid="video-duration"]') || {}).textContent || "").trim();
       out.push({
         i,
         title: ((d.querySelector("h5") || {}).textContent || "").trim() || "Aula " + (i + 1),
         uid: uid ? uid[1].toLowerCase() : "",
-        isVideo: !!d.querySelector('[data-testid="video-duration"]') || !!uid,
+        isVideo: !!uid || /\d+\s*(min|h|s|seg)\b|\d+:\d{2}/i.test(dur),
       });
     });
     return out;
   }
 
-  function scrollerOf(el) {
-    for (let p = el.parentElement; p; p = p.parentElement) {
-      const oy = getComputedStyle(p).overflowY;
-      if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight + 4) return p;
-    }
-    return document.scrollingElement || document.documentElement;
-  }
-
   // Lê todas as linhas do módulo, rolando a lista se ela for maior que a tela.
   async function gatherRows(mod) {
+    const region = await liveRegion(mod);
+    if (!region) return [];
     const rows = new Map();
-    const sc = scrollerOf(mod.region);
+    const sc = scrollerOf(region);
     const start = sc.scrollTop;
     const read = () =>
-      readRows(mod.region).forEach((r) => {
+      readRows(region).forEach((r) => {
         const old = rows.get(r.i);
         if (!old || (!old.uid && r.uid)) rows.set(r.i, r);
       });
-    mod.region.scrollIntoView({ block: "start" });
+    region.scrollIntoView({ block: "start" });
     await sleep(300);
     for (let pass = 0; pass < 80; pass++) {
       read();
@@ -136,27 +231,7 @@
     return [...rows.values()].sort((a, b) => a.i - b.i);
   }
 
-  // A Hubla redesenha a lista lateral a cada troca de aula: o elemento guardado antes deixa de
-  // estar na página. Por isso o módulo é reencontrado (pelo título) a cada clique.
-  async function liveRegion(mod) {
-    for (let k = 0; k < 20; k++) {
-      const b = [...document.querySelectorAll("h3 > button")].find(
-        (x) => ((x.querySelector("h4") || {}).textContent || "").trim() === mod.title
-      );
-      if (b) {
-        if (b.getAttribute("aria-expanded") !== "true") {
-          b.click();
-          await sleep(500);
-        }
-        const r = b.closest("h3").parentElement.querySelector('[role="region"]');
-        if (r) return r;
-      }
-      await sleep(300);
-    }
-    return null;
-  }
-
-  // Devolve o elemento da linha i, rolando a lista até ele se preciso.
+  // Devolve o elemento da linha i do módulo, rolando a lista até ele se preciso.
   async function ensureRow(mod, i) {
     const region = await liveRegion(mod);
     if (!region) return null;
@@ -174,11 +249,14 @@
     return d;
   }
 
+  // Clica na aula. Devolve também o código da miniatura lido agora: as miniaturas chegam um instante
+  // depois das linhas, então na leitura inicial algumas ainda podem estar sem código.
   async function clickRow(mod, i) {
     const d = await ensureRow(mod, i);
-    if (!d) return false;
+    if (!d) return { ok: false };
+    const m = ((d.querySelector("img") || {}).src || "").match(THUMB_RE);
     (d.querySelector(".cursor-pointer") || d).click();
-    return true;
+    return { ok: true, uid: m ? m[1].toLowerCase() : "" };
   }
 
   // ---------------- estado da captura (compartilhado com o popup) ----------------
@@ -198,26 +276,28 @@
     return {};
   }
 
-  async function finish(st, label) {
+  async function finish(st) {
     await setAuto(null);
     chrome.runtime.sendMessage({
-      type: "autoCaptureDone", host: st.host, courseId: st.courseId, title: st.title, label, referer: st.referer,
-      captured: st.done.length + st.skipped, failed: st.failed,
+      type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title,
+      label: st.moduleN ? "" : "curso inteiro", referer: st.referer, captured: st.done.length + st.skipped, failed: st.failed,
     });
   }
+
+  const lessonLabel = (mod, row) => `${String(mod.n).padStart(2, "0")}.${String(row.i + 1).padStart(2, "0")} · ${row.title}`;
 
   function sendCapture(st, mod, row, url) {
     return chrome.runtime.sendMessage({
       type: "capture",
       capture: {
-        key: location.hostname + ":" + (row.uid || st.courseId + ":" + row.i),
+        key: location.hostname + ":" + st.courseId + ":" + rowId(row),
         site: SITE,
         host: location.hostname,
         courseId: st.courseId,
         course: st.course,
         module: mod.title,
         moduleN: mod.n,
-        loId: row.uid || String(row.i),
+        loId: rowId(row),
         n: row.i + 1,
         title: row.title,
         url,
@@ -228,40 +308,7 @@
     });
   }
 
-  // ---------------- módulo aberto ----------------
-  async function startAuto() {
-    if (!onCoursePage()) return { error: "Abra uma aula do curso na Hubla para capturar os vídeos." };
-    const mod = openModule();
-    if (!mod) return { error: "Expanda um módulo na lista de aulas (à direita) e tente de novo." };
-    if (await getAuto()) return { error: "Já existe uma captura em andamento. Clique em Parar para recomeçar." };
-
-    const course = courseTitle();
-    const courseId = areaId() + ":m" + mod.n;
-    const rows = await gatherRows(mod);
-    const videos = rows.filter((r) => r.isVideo);
-    if (!videos.length) return { error: "Não encontrei aulas em vídeo neste módulo." };
-
-    // Aulas capturadas há pouco (e ainda válidas) não são abertas de novo.
-    const { captures = [] } = await chrome.storage.local.get("captures");
-    const fresh = new Set(
-      captures.filter((x) => x.host === location.hostname && x.courseId === courseId && Date.now() - x.ts < RECENT_MS).map((x) => x.loId)
-    );
-    const queue = videos.filter((r) => !fresh.has(r.uid || String(r.i)));
-    const missing = mod.total ? Math.max(0, mod.total - rows.length) : 0; // linhas que a lista não chegou a desenhar
-    const st = {
-      host: location.hostname, courseId, course, title: `${course} · ${mod.title}`, referer: location.origin + "/",
-      queue: queue.map((r) => r.uid || String(r.i)), index: 0, total: videos.length, skipped: videos.length - queue.length,
-      done: [], failed: Array.from({ length: missing }, (_, k) => "?" + k), started: Date.now(),
-    };
-    if (!queue.length) {
-      await finish(st, "");
-      return { ok: true, nothingToDo: true };
-    }
-    await setAuto(st);
-    runAuto(st, mod, queue); // segue em segundo plano; o popup acompanha pelo estado guardado
-    return { ok: true };
-  }
-
+  // ---------------- captura ----------------
   async function captureRow(mod, row, others) {
     // A aula que já está tocando não pede o vídeo de novo: procura entre os pedidos já feitos.
     if (row.uid) {
@@ -271,7 +318,9 @@
     for (let attempt = 0; attempt < 2; attempt++) {
       performance.clearResourceTimings();
       const since = performance.now();
-      if (!(await clickRow(mod, row.i))) return {};
+      const c = await clickRow(mod, row.i);
+      if (!c.ok) return {};
+      if (!row.uid && c.uid) row.uid = c.uid; // passa a valer também para a chave da captura
       const r = await waitManifest(row.uid, since);
       if (r.hit || r.stopped) return r;
       // Segunda tentativa: abre outra aula e volta a esta (cobre o caso de a aula já estar aberta).
@@ -284,21 +333,75 @@
     return {};
   }
 
-  async function runAuto(st, mod, queue) {
+  async function startAuto(scope) {
+    if (!onCoursePage()) return { error: "Abra uma aula do curso na Hubla para capturar os vídeos." };
+    if (await getAuto()) return { error: "Já existe uma captura em andamento. Clique em Parar para recomeçar." };
+    const all = scope === "all";
+    const mod = all ? null : openModule();
+    if (!all && !mod) return { error: "Expanda um módulo na lista de aulas (à direita) e tente de novo." };
+
+    const course = courseTitle();
+    const st = {
+      host: location.hostname, courseId: areaId(), course, moduleN: all ? 0 : mod.n,
+      title: all ? course : `${course} · ${mod.title}`, referer: location.origin + "/",
+      phase: "lendo", queue: [], index: 0, total: 0, skipped: 0, done: [], failed: [], started: Date.now(),
+    };
+    await setAuto(st);
+    run(st, all, mod).catch(() => {}); // segue em segundo plano; o popup acompanha pelo estado guardado
+    return { ok: true };
+  }
+
+  async function run(st, all, onlyMod) {
     try {
-      for (let k = 0; k < queue.length; k++) {
-        const row = queue[k];
-        const cur = await getAuto();
-        if (!cur) return; // o usuário clicou em Parar
-        const r = await captureRow(mod, row, queue);
+      // 1) Lê as aulas dos módulos (só o aberto, ou todos).
+      const mods = all ? await listModules() : [onlyMod];
+      if (!mods.length) throw new Error("não achei a lista de módulos");
+      if (all) {
+        const { [TOTALS_KEY]: t = {} } = await chrome.storage.local.get(TOTALS_KEY);
+        t[st.courseId] = mods.reduce((a, m) => a + m.total, 0);
+        await chrome.storage.local.set({ [TOTALS_KEY]: t });
+      }
+      const { captures = [] } = await chrome.storage.local.get("captures");
+      const fresh = new Set(
+        captures.filter((x) => x.host === st.host && x.courseId === st.courseId && Date.now() - x.ts < RECENT_MS).map((x) => x.loId)
+      );
+      const jobs = [];
+      const rowsByMod = new Map();
+      let skipped = 0, missing = 0;
+      for (const mod of mods) {
+        if (!mod.total) continue;
+        if (!(await getAuto())) return;
+        const rows = await gatherRows(mod);
+        rowsByMod.set(mod.n, rows);
+        missing += Math.max(0, mod.total - rows.length); // linhas que a lista não chegou a desenhar
+        for (const row of rows.filter((r) => r.isVideo)) {
+          if (fresh.has(rowId(row))) skipped++;
+          else jobs.push({ mod, row });
+        }
+      }
+      let cur = await getAuto();
+      if (!cur) return;
+      Object.assign(cur, {
+        phase: "capturando", queue: jobs.map((j) => j.mod.n + ":" + rowId(j.row)), total: jobs.length + skipped, skipped,
+        failed: Array.from({ length: missing }, (_, k) => "?" + k),
+      });
+      await setAuto(cur);
+      st = cur;
+      if (!jobs.length) return finish(st);
+
+      // 2) Abre as aulas uma a uma e guarda o vídeo de cada uma.
+      for (let k = 0; k < jobs.length; k++) {
+        if (!(await getAuto())) return; // o usuário clicou em Parar
+        const { mod, row } = jobs[k];
+        const r = await captureRow(mod, row, rowsByMod.get(mod.n) || []);
         if (r.stopped) return;
-        const now = (await getAuto()) || null;
+        const now = await getAuto();
         if (!now) return;
         if (r.hit) {
           await sendCapture(st, mod, row, r.hit.url);
-          now.done.push(row.uid || String(row.i));
+          now.done.push(mod.n + ":" + rowId(row));
         } else {
-          now.failed.push(row.uid || String(row.i));
+          now.failed.push(lessonLabel(mod, row));
         }
         pauseVideos();
         now.index = k + 1;
@@ -306,10 +409,13 @@
         st = now;
         await sleep(500);
       }
-      await finish(st, "");
+      await finish(st);
     } catch (e) {
       await setAuto(null);
-      chrome.runtime.sendMessage({ type: "autoCaptureDone", host: st.host, courseId: st.courseId, title: st.title, label: "", referer: st.referer, captured: 0, failed: ["erro: " + e.message] });
+      chrome.runtime.sendMessage({
+        type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title,
+        label: st.moduleN ? "" : "curso inteiro", referer: st.referer, captured: 0, failed: ["erro: " + e.message],
+      });
     }
   }
 
@@ -317,7 +423,7 @@
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (!msg) return;
     if (msg.type === "stashallAutoStart") {
-      startAuto().then(reply).catch((e) => reply({ error: "Erro ao capturar o módulo: " + e.message }));
+      startAuto(msg.scope).then(reply).catch((e) => reply({ error: "Erro ao capturar: " + e.message }));
       return true;
     }
     if (msg.type !== "stashallGetCourse") return;
@@ -327,15 +433,22 @@
     }
     const mod = openModule();
     const course = courseTitle();
-    reply({
-      mode: "capture",
-      site: SITE,
-      host: location.hostname,
-      course: { id: areaId() + ":m" + (mod ? mod.n : 0), title: mod ? `${course} · ${mod.title}` : course },
-      total: mod ? mod.total : 0,
-      known: !!mod,
-      autoLabel: mod ? `Capturar e baixar o módulo ${mod.n} (${mod.total} ${mod.total === 1 ? "conteúdo" : "conteúdos"})` : "Expanda um módulo para capturar",
-      referer: location.origin + "/",
+    chrome.storage.local.get(TOTALS_KEY).then((o) => {
+      const total = ((o[TOTALS_KEY] || {})[areaId()]) || 0;
+      reply({
+        mode: "capture",
+        site: SITE,
+        host: location.hostname,
+        course: { id: areaId(), title: course },
+        total, // só se conhece depois da primeira captura do curso inteiro
+        known: true,
+        noHint: true,
+        autoLabel: mod ? `Capturar e baixar o módulo ${mod.n} (${mod.total} ${mod.total === 1 ? "conteúdo" : "conteúdos"})` : "Expanda um módulo para capturar só ele",
+        autoDisabled: !mod,
+        autoAllLabel: "Capturar e baixar o curso inteiro",
+        referer: location.origin + "/",
+      });
     });
+    return true;
   });
 })();

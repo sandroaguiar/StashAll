@@ -98,14 +98,20 @@ async function autoCaptureDone(m) {
   await captureQueue;
   const { captures = [] } = await chrome.storage.local.get("captures");
   const list = captures
-    .filter((c) => c.host === m.host && String(c.courseId) === String(m.courseId))
-    .sort((a, b) => (a.n || 999) - (b.n || 999) || a.ts - b.ts);
+    .filter((c) => c.host === m.host && String(c.courseId) === String(m.courseId) && (!m.moduleN || c.moduleN === m.moduleN))
+    .sort((a, b) => (a.moduleN || 0) - (b.moduleN || 0) || (a.n || 999) - (b.n || 999) || a.ts - b.ts);
   if (!list.length) return notify("Nenhuma aula capturada", `${m.title}: nenhuma aula de vídeo foi capturada.`);
   const items = list.map((c, i) => ({
     url: c.url, course: c.course, module: c.module || "", moduleN: c.moduleN || 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
   }));
   if (m.failed && m.failed.length)
-    notify("Algumas aulas não foram capturadas", `${m.failed.length} aula(s) não revelaram o vídeo. Abra-as à mão e use "Baixar capturadas".`);
+  {
+    const nomes = m.failed.filter((x) => / · /.test(String(x))).slice(0, 3);
+    notify(
+      "Algumas aulas não foram capturadas",
+      `${m.failed.length} aula(s) não revelaram o vídeo` + (nomes.length ? ": " + nomes.join("; ") + (m.failed.length > nomes.length ? "…" : "") : "") + '. Abra-as à mão e use "Baixar capturadas".'
+    );
+  }
   await startBatch({ title: `${m.title}${m.label === "" ? "" : " · " + (m.label || "curso inteiro")}`, items, referer: m.referer });
 }
 

@@ -27,7 +27,7 @@ O StashAll reconhece três jeitos de as plataformas de curso entregarem as aulas
 | --- | --- | --- |
 | **Curso com vídeos no Bunny Stream** | A página de qualquer aula já traz o curso inteiro num bloco de dados: módulos, aulas e o endereço de cada vídeo. | **Por módulo**: o popup lista todos os módulos com o número de aulas; marque e baixe. Nada precisa ser aberto. |
 | **Plataforma Docebo** | O vídeo de cada aula só aparece quando a aula é aberta, e o link expira em algumas horas. | **Curso inteiro** (o StashAll abre as aulas sozinho) ou **por captura** (cada aula que você abre entra na lista). Com legenda. |
-| **Área de membros Hubla** (player Cloudflare Stream) | Página de uma só tela: a lista lateral só mostra as aulas do módulo aberto, e o vídeo (HLS com endereço assinado) só aparece quando a aula é aberta. | **Módulo aberto**: o StashAll clica em cada aula do módulo expandido, captura o vídeo e baixa tudo. |
+| **Área de membros Hubla** (player Cloudflare Stream) | Página de uma só tela: a lista lateral só mostra as aulas do módulo aberto, e o vídeo (HLS com endereço assinado) só aparece quando a aula é aberta. | **Módulo aberto** ou **curso inteiro**: o StashAll clica em cada aula, captura o vídeo e baixa tudo. |
 
 Para atender outra plataforma basta acrescentar um leitor em `extension/sites/`.
 
@@ -67,19 +67,22 @@ A Docebo só revela o vídeo de uma aula quando ela é aberta. Por isso:
 
 Os links dos vídeos **expiram em algumas horas**: baixe logo depois de capturar. Se um link expirou, abra a aula de novo para recapturá-la. Abrir uma aula registra o início dela no seu progresso do curso, como acontece quando você assiste.
 
-## Área de membros Hubla (módulo aberto)
+## Área de membros Hubla (módulo aberto ou curso inteiro)
 
-1. Abra uma aula do curso e **expanda o módulo** que quer baixar na lista lateral.
-2. No popup do StashAll, clique em **Capturar e baixar o módulo N**. O StashAll abre as aulas do módulo uma a uma nesta aba (cada aula leva alguns segundos), captura o vídeo de cada uma e, no fim, baixa tudo para `Curso\NN - Módulo\NN - Aula [resolução].mp4`.
-3. Aulas capturadas há menos de 2 horas são reaproveitadas, e o botão **Parar** interrompe. Deixe a aba aberta até terminar. Conteúdos que não são vídeo (PDF, por exemplo) são ignorados.
+1. Abra uma aula do curso na Hubla (a lista de aulas fica à direita).
+2. No popup do StashAll, escolha:
+   - **Capturar e baixar o curso inteiro**: o StashAll lê a lista de módulos, abre um de cada vez e percorre todas as aulas; ou
+   - **Capturar e baixar o módulo N**: só o módulo que está **expandido** na lista lateral (expanda antes o módulo que quer).
+3. O StashAll abre as aulas uma a uma nesta aba (cada aula leva alguns segundos), captura o vídeo de cada uma e, no fim, baixa tudo para `Curso\NN - Módulo\NN - Aula [resolução].mp4`.
+4. Aulas capturadas há menos de 2 horas são reaproveitadas, e o botão **Parar** interrompe. Deixe a aba aberta até terminar. Conteúdos que não são vídeo (PDF, por exemplo) são ignorados.
 
-Os endereços dos vídeos **expiram em algumas horas**: o download começa logo ao fim da captura. Abrir as aulas registra o início de cada uma no seu progresso do curso, como acontece quando você assiste.
+Os endereços dos vídeos **expiram em algumas horas**: o download começa logo ao fim da captura. Em cursos grandes, escolha uma resolução menor antes de começar, porque os arquivos são grandes. Abrir as aulas registra o início de cada uma no seu progresso do curso, como acontece quando você assiste.
 
 ## Como funciona
 
 1. **Leitores dos sites** (`extension/sites/`):
    - `bunny-course.js`: lê o bloco de dados do curso (`courseData`: módulos → aulas → endereço do vídeo no Bunny) que vem na própria página da aula, sem clicar em nada.
-   - `hubla.js`: percorre o módulo aberto na lista lateral, clica em cada aula e lê, na lista de pedidos que o navegador já fez, o manifesto HLS da aula (casando o código do vídeo com o da miniatura). Não faz pedidos próprios e não usa credenciais.
+   - `hubla.js`: percorre o módulo aberto (ou todos os módulos) na lista lateral, clica em cada aula e lê, na lista de pedidos que o navegador já fez, o manifesto HLS da aula (casando o código do vídeo com o da miniatura). Não faz pedidos próprios e não usa credenciais.
    - `docebo-capture.js` + `docebo.js`: observam as respostas que a página da Docebo já recebe (o curso e o `/play` de cada aula aberta) e guardam o vídeo e a legenda. Não fazem pedidos próprios e não usam credenciais.
 2. **Vídeos nesta página**: o fundo da extensão anota as respostas de vídeo que cada aba recebe (`webRequest`, só leitura), e o popup procura vídeos e players na página aberta (`scripting`).
 3. **Helper** (`host\host.py`), registrado no Windows como *native messaging host* (`com.stashall.host`): recebe a lista e roda o yt-dlp aula por aula, com `--referer` do site (o player do Bunny só atende pedidos vindos do próprio curso).
@@ -123,6 +126,7 @@ O StashAll e o StashBR têm IDs e helpers próprios e podem ficar instalados jun
 | "Abra uma aula de um curso…" com a aula aberta | Recarregue a página (F5): a extensão só lê páginas abertas depois de instalada. |
 | Docebo: aulas sem número ou "Curso 1234" | Recarregue a página do curso (F5) antes de abrir as aulas. |
 | Docebo: erro 403 numa aula capturada | O link expirou: abra a aula de novo e baixe outra vez. |
+| Hubla: "algumas aulas não foram capturadas" | O aviso diz quais são. Clique de novo em **Capturar e baixar o curso inteiro** (ou do módulo): as aulas já capturadas são reaproveitadas e só as que faltam são tentadas. |
 | Erro 403 numa aula | Atualize o yt-dlp pelo popup e use **Tentar as que faltam**. |
 | Outro problema | Veja o registro do último lote em `%TEMP%\stashall-last-download.log`. |
 

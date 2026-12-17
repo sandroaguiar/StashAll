@@ -2,6 +2,18 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.8] - 2026-12-15
+
+### Adicionado
+- **Curso inteiro na área de membros Hubla.** O popup ganhou o botão **Capturar e baixar o curso inteiro**. O leitor `sites/hubla.js` lê a lista de módulos (que a própria página só desenha aos poucos, conforme a rolagem), abre um módulo de cada vez, percorre as aulas, captura o vídeo de cada uma e, no fim, baixa tudo em `Curso\NN - Módulo\NN - Aula [resolução].mp4`. Durante a leitura o popup mostra "Lendo a lista de aulas dos módulos…" e depois "Capturando aula X de N". Aulas capturadas há menos de 2 horas são reaproveitadas, o botão **Parar** interrompe, e conteúdos que não são vídeo são ignorados. O botão do **módulo aberto** continua, e baixa só as aulas desse módulo.
+- A lista de capturas do popup passou a numerar por módulo e aula (`06.01 · …`) e a mostrar todas as aulas capturadas do curso.
+
+### Corrigido
+- O total de conteúdos de um módulo era lido junto com o fim do título quando este terminava em número ("MED 2.0" + "4 conteúdos" virava 04). Agora o total vem do próprio "N conteúdo(s)".
+- **Conteúdos que não são vídeo contados como aula.** A Hubla usa o mesmo elemento de duração para tudo: nos vídeos ele mostra "21 min", e nos outros conteúdos o tipo ("Publicação", "Páginas"…). Esses itens eram tratados como vídeo e acabavam em "aulas não capturadas". Agora só entram aulas com vídeo.
+- O aviso de aulas não capturadas passou a dizer quais são (por exemplo, `06.03 · Título`).
+- Uma aula cuja miniatura ainda não tinha carregado na leitura da lista ficava sem o código do vídeo, e a captura dependia de aceitar qualquer vídeo novo. O código agora é lido no momento do clique.
+
 ## [0.5.7] - 2026-12-15
 
 ### Adicionado
