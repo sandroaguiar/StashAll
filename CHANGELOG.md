@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.5.9] - 2026-12-17
+
+### Corrigido
+- **Pasta fixa que não mudava no Firefox.** O Firefox fecha o popup assim que a janela "escolher pasta" abre, e o código do popup, que gravava a pasta escolhida, morria junto: ao reabrir o painel, a pasta continuava a antiga e os downloads iam para ela. Agora quem grava a pasta é o fundo da extensão, que continua ativo enquanto a janela está aberta.
+
+### Alterado
+- O título da janela de escolha da pasta passou de "Pasta para as aulas" para **"Pasta para download"**, já que nem todo download é de uma aula.
+
 ## [0.5.8] - 2026-12-15
 
 ### Adicionado

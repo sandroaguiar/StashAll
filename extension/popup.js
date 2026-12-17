@@ -587,7 +587,7 @@ document.querySelectorAll(".seg button").forEach((b) =>
 );
 $("#pickFolder").addEventListener("click", async () => {
   const cur = (await chrome.storage.local.get("folder")).folder;
-  const res = await send({ type: "pickFolder", initial: cur, title: "Pasta para as aulas" });
+  const res = await send({ type: "pickFolder", initial: cur, title: "Pasta para download" });
   if (res && res.folder) await chrome.storage.local.set({ folder: res.folder, mode: "folder" });
 });
 $("#folderPath").addEventListener("click", async () => {

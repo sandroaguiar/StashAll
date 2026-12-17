@@ -48,7 +48,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       retryJob(msg.id).then(() => reply({ ok: true }));
       return true;
     case "pickFolder":
-      oneShot({ action: "pickFolder", initial: msg.initial, title: msg.title }).then(reply);
+      pickFolder(msg.initial, msg.title).then(reply);
       return true;
     case "reveal":
       oneShot({ action: "reveal", path: msg.path, folder: msg.folder }).then(reply);
@@ -183,6 +183,37 @@ async function siteCheck(url) {
   if (!r.error) await mediaStore.set({ [key]: val }); // um tempo esgotado pode ser só a rede: tenta de novo depois
 
   return val;
+}
+
+// Janela "escolher pasta". No Firefox o popup fecha assim que a janela abre, e o código do popup morre
+// junto: por isso a pasta escolhida é gravada aqui, no fundo da extensão. Usa uma porta (e não um pedido
+// único) para o navegador manter o fundo ativo até o usuário escolher.
+function pickFolder(initial, title) {
+  return new Promise((resolve) => {
+    let port;
+    try {
+      port = chrome.runtime.connectNative(HOST);
+    } catch (e) {
+      return resolve({ type: "error", error: String(e) });
+    }
+    let done = false;
+    const end = (r) => {
+      if (done) return;
+      done = true;
+      try { port.disconnect(); } catch (_) {}
+      resolve(r);
+    };
+    port.onMessage.addListener(async (m) => {
+      if (m.type === "alive") return;
+      if (m.type === "folder" && m.folder) await chrome.storage.local.set({ folder: m.folder, mode: "folder" });
+      end(m);
+    });
+    port.onDisconnect.addListener((p) => {
+      const err = (p && p.error && p.error.message) || (chrome.runtime.lastError && chrome.runtime.lastError.message);
+      end({ type: "error", error: err || "O helper fechou inesperadamente." });
+    });
+    port.postMessage({ action: "pickFolder", initial, title });
+  });
 }
 
 function oneShot(payload) {
