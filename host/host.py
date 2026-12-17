@@ -561,6 +561,45 @@ def save_subtitles(video_path, subtitles, referer=None):
             log("SUBTITLE FAILED:", src, e)
 
 
+def download_file(it, folder, parts, lesson, msg):
+    """A document (PDF…) at a signed address: saved as "NN - Title.pdf" in the module folder.
+    Returns (path, 1 if it already existed else 0)."""
+    ext = re.sub(r"[^A-Za-z0-9.]", "", it.get("ext") or ".pdf")[:8] or ".pdf"
+    if not ext.startswith("."):
+        ext = "." + ext
+    dest = os.path.join(folder, *parts[:-1], lesson + ext)
+    keep = msg.get("duplicates", "keep") == "keep"
+    if os.path.exists(dest):
+        if keep:
+            log("EXISTS, kept:", dest)
+            return dest, 1
+        n = 2
+        while os.path.exists(os.path.join(folder, *parts[:-1], "%s (%d)%s" % (lesson, n, ext))):
+            n += 1
+        dest = os.path.join(folder, *parts[:-1], "%s (%d)%s" % (lesson, n, ext))
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = dest + ".part"
+    headers = {"User-Agent": "Mozilla/5.0 StashAll"}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(it["url"], headers=headers), timeout=60) as r, open(tmp, "wb") as f:
+            while True:
+                if _current["cancelled"]:
+                    raise RuntimeError("cancelado")
+                chunk = r.read(256 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+        os.replace(tmp, dest)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    log("DOCUMENT:", dest)
+    return dest, 0
+
+
 def download_batch(msg):
     """Several lessons in a row. msg["items"] = [{url, course, module, moduleN, title, n}]."""
     _current["cancelled"] = False
@@ -605,6 +644,21 @@ def download_batch(msg):
                 lesson = "%02d - %s" % (int(it.get("n") or i), safe_name(it.get("title")))
             parts = [p for p in (course, module, lesson) if p]
             top = os.path.join(folder, course) if course else folder
+            if it.get("kind") == "file":
+                # A document, not a video: no yt-dlp, just download the file.
+                send({"type": "progress", "percent": 0, "item": i, "total": total, "current": it.get("title")})
+                log("ITEM %d/%d (document):" % (i, total), it.get("title"))
+                try:
+                    path, was = download_file(it, folder, parts, lesson, msg)
+                    files.append(path)
+                    existed += was
+                    send({"type": "progress", "percent": 100, "item": i, "total": total, "current": it.get("title")})
+                except Exception as e:
+                    if _current["cancelled"]:
+                        break
+                    failures.append({"title": it.get("title"), "error": "Não consegui baixar o documento: %s" % e})
+                    log("FAILED document:", it.get("title"), "|", e)
+                continue
             # Plan B: a page that yt-dlp can't read may still have its video caught on the network
             # (and the other way round). Each address is tried in turn until one works.
             urls = [it["url"]] + [u for u in (it.get("fallbacks") or []) if u and u != it["url"]]

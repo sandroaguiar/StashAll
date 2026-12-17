@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.6.0] - 2026-12-17
+
+### Adicionado
+- **Hubla: legenda em português baixada junto com o vídeo.** Quando a aula tem transcrição, o arquivo `.vtt` vem ao lado do vídeo (`Aula [resolução].pt-br.vtt`), e os players o carregam sozinhos.
+- **Hubla: documentos ("Páginas") agora são baixados.** O StashAll lê o endereço do arquivo na miniatura da linha e o helper o baixa para `Curso\NN - Módulo\NN - Título.pdf`, sem passar pelo yt-dlp. Funciona no curso inteiro e no módulo.
+
+### Corrigido
+- Capturas antigas de conteúdos que não eram vídeo, com endereços já vencidos, deixaram de entrar no lote (apareciam como "1 com erro").
+- Na listagem de um módulo (sem a lista lateral de módulos), o popup agora diz "Abra uma aula do módulo", em vez de pedir para expandir um módulo que não aparece.
+
 ## [0.5.9] - 2026-12-17
 
 ### Corrigido

@@ -199,6 +199,7 @@ $("#capDownload").addEventListener("click", async () => {
   if (!list.length) return;
   const items = list.map((c, i) => ({
     url: c.url, course: c.course, module: c.module || "", moduleN: c.moduleN || 0, title: c.title, n: c.n || i + 1, subtitles: c.subtitles || [],
+    kind: c.kind || "", ext: c.ext || "",
   }));
   $("#capDownload").disabled = true;
   await send({ type: "batch", title: `${capture.course.title} · ${plural(items.length, "aula", "aulas")}`, items, referer: capture.referer });

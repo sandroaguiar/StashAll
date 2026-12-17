@@ -29,7 +29,9 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const areaId = () => (location.pathname.match(/^\/m\/([^/]+)/) || [])[1] || "";
   const onCoursePage = () => /^\/m\/[^/]+\/(p|s)\//.test(location.pathname);
-  const rowId = (row) => row.uid || "i" + row.i;
+  const rowId = (row) => row.uid || "i" + (row.mn || 0) + "." + row.i;
+  // Documento ("Páginas"): arquivo guardado no Google Cloud Storage com endereço assinado (não precisa de login).
+  const DOC_RE = /^https:\/\/storage\.googleapis\.com\/[^/]+\/assets\/[^?#]+\?[^#]*Signature=/i;
 
   try {
     performance.setResourceTimingBufferSize(3000); // os pedaços do vídeo enchem o padrão (250) rápido
@@ -197,6 +199,7 @@
         title: ((d.querySelector("h5") || {}).textContent || "").trim() || "Aula " + (i + 1),
         uid: uid ? uid[1].toLowerCase() : "",
         isVideo: !!uid || /\d+\s*(min|h|s|seg)\b|\d+:\d{2}/i.test(dur),
+        isDoc: !uid && /^p[aá]ginas$/i.test(dur),
       });
     });
     return out;
@@ -279,14 +282,31 @@
   async function finish(st) {
     await setAuto(null);
     chrome.runtime.sendMessage({
-      type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title,
+      type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title, since: st.started,
       label: st.moduleN ? "" : "curso inteiro", referer: st.referer, captured: st.done.length + st.skipped, failed: st.failed,
     });
   }
 
   const lessonLabel = (mod, row) => `${String(mod.n).padStart(2, "0")}.${String(row.i + 1).padStart(2, "0")} · ${row.title}`;
 
-  function sendCapture(st, mod, row, url) {
+  // Legenda (transcrição .vtt) da aula aberta. O endereço assinado já está na página, no <track> do
+  // vídeo (vale 24 h); o código do vídeo no caminho tem que bater com o da aula capturada.
+  async function readSubtitles(sub) {
+    if (!sub) return [];
+    for (let k = 0; k < 8; k++) {
+      const out = [];
+      for (const t of document.querySelectorAll("video track")) {
+        const src = t.src || "";
+        if (!src.includes(sub) || !/\.vtt(\?|$)/i.test(src.split("?")[0])) continue;
+        out.push({ lang: t.srclang || "pt", label: t.label || "", src });
+      }
+      if (out.length) return out;
+      await sleep(400);
+    }
+    return [];
+  }
+
+  function sendCapture(st, mod, row, url, subtitles, extra) {
     return chrome.runtime.sendMessage({
       type: "capture",
       capture: {
@@ -301,15 +321,74 @@
         n: row.i + 1,
         title: row.title,
         url,
-        subtitles: [],
+        subtitles: subtitles || [],
         referer: st.referer,
         ts: Date.now(),
+        ...(extra || {}),
       },
     });
   }
 
   // ---------------- captura ----------------
+  // Documento ("Páginas"): ao abrir o conteúdo, a página pede o arquivo (PDF…) num endereço assinado.
+  function docRequests(since) {
+    return performance.getEntriesByType("resource").filter((r) => r.startTime >= since && DOC_RE.test(r.name));
+  }
+
+  function docExt(url) {
+    const base = url.split("?")[0];
+    for (const im of document.querySelectorAll("img[alt]")) {
+      if ((im.src || "").split("?")[0] !== base) continue;
+      const m = (im.alt || "").match(/(\.[A-Za-z0-9]{2,5})$/);
+      if (m) return m[1].toLowerCase();
+    }
+    return ".pdf";
+  }
+
+  // O quadrinho da linha do documento já traz o endereço assinado do próprio arquivo (e o nome dele no alt).
+  async function docFromRow(mod, row) {
+    for (let k = 0; k < 10; k++) {
+      const d = await ensureRow(mod, row.i);
+      const im = d && d.querySelector("img");
+      if (im && DOC_RE.test(im.src || "")) {
+        const m = (im.alt || "").match(/(\.[A-Za-z0-9]{2,5})$/);
+        return { url: im.src, ext: m ? m[1].toLowerCase() : ".pdf" };
+      }
+      await sleep(400);
+    }
+    return null;
+  }
+
+  async function captureDoc(mod, row, others) {
+    const direct = await docFromRow(mod, row);
+    if (direct) return { doc: direct };
+    // Plano B: abre o conteúdo e vê qual arquivo a página pede.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      performance.clearResourceTimings();
+      const since = performance.now();
+      const c = await clickRow(mod, row.i);
+      if (!c.ok) return {};
+      const t0 = Date.now();
+      while (Date.now() - t0 < 15000) {
+        if (!(await getAuto())) return { stopped: true };
+        const hits = docRequests(since);
+        if (hits.length) {
+          const url = hits[hits.length - 1].name;
+          return { doc: { url, ext: docExt(url) } };
+        }
+        await sleep(400);
+      }
+      const other = others.find((o) => o.i !== row.i);
+      if (other) {
+        await clickRow(mod, other.i);
+        await sleep(1500);
+      }
+    }
+    return {};
+  }
+
   async function captureRow(mod, row, others) {
+    if (row.isDoc) return captureDoc(mod, row, others);
     // A aula que já está tocando não pede o vídeo de novo: procura entre os pedidos já feitos.
     if (row.uid) {
       const pre = manifests().filter((x) => x.sub === row.uid);
@@ -338,7 +417,10 @@
     if (await getAuto()) return { error: "Já existe uma captura em andamento. Clique em Parar para recomeçar." };
     const all = scope === "all";
     const mod = all ? null : openModule();
-    if (!all && !mod) return { error: "Expanda um módulo na lista de aulas (à direita) e tente de novo." };
+    if (!all && !mod)
+      return { error: /\/s\//.test(location.pathname)
+        ? "Abra uma aula do módulo (clique nela) para a lista de módulos aparecer à direita, e tente de novo."
+        : "Expanda um módulo na lista de aulas (à direita) e tente de novo." };
 
     const course = courseTitle();
     const st = {
@@ -372,9 +454,10 @@
         if (!mod.total) continue;
         if (!(await getAuto())) return;
         const rows = await gatherRows(mod);
+        rows.forEach((r) => (r.mn = mod.n));
         rowsByMod.set(mod.n, rows);
         missing += Math.max(0, mod.total - rows.length); // linhas que a lista não chegou a desenhar
-        for (const row of rows.filter((r) => r.isVideo)) {
+        for (const row of rows.filter((r) => r.isVideo || r.isDoc)) {
           if (fresh.has(rowId(row))) skipped++;
           else jobs.push({ mod, row });
         }
@@ -398,7 +481,10 @@
         const now = await getAuto();
         if (!now) return;
         if (r.hit) {
-          await sendCapture(st, mod, row, r.hit.url);
+          await sendCapture(st, mod, row, r.hit.url, await readSubtitles(r.hit.sub));
+          now.done.push(mod.n + ":" + rowId(row));
+        } else if (r.doc) {
+          await sendCapture(st, mod, row, r.doc.url, [], { kind: "file", ext: r.doc.ext });
           now.done.push(mod.n + ":" + rowId(row));
         } else {
           now.failed.push(lessonLabel(mod, row));
@@ -413,7 +499,7 @@
     } catch (e) {
       await setAuto(null);
       chrome.runtime.sendMessage({
-        type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title,
+        type: "autoCaptureDone", host: st.host, courseId: st.courseId, moduleN: st.moduleN || 0, title: st.title, since: st.started,
         label: st.moduleN ? "" : "curso inteiro", referer: st.referer, captured: 0, failed: ["erro: " + e.message],
       });
     }
@@ -443,7 +529,9 @@
         total, // só se conhece depois da primeira captura do curso inteiro
         known: true,
         noHint: true,
-        autoLabel: mod ? `Capturar e baixar o módulo ${mod.n} (${mod.total} ${mod.total === 1 ? "conteúdo" : "conteúdos"})` : "Expanda um módulo para capturar só ele",
+        autoLabel: mod
+          ? `Capturar e baixar o módulo ${mod.n} (${mod.total} ${mod.total === 1 ? "conteúdo" : "conteúdos"})`
+          : /\/s\//.test(location.pathname) ? "Abra uma aula do módulo para capturar só ele" : "Expanda um módulo para capturar só ele",
         autoDisabled: !mod,
         autoAllLabel: "Capturar e baixar o curso inteiro",
         referer: location.origin + "/",
