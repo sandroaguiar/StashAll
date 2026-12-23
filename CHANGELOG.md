@@ -10,6 +10,9 @@ Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](
 - A consulta de idiomas e legendas do YouTube e a consulta prévia (resolução, "Já existia") também usam os cookies quando o site pede login.
 - Os cookies ficam no PC: quem os lê é o yt-dlp, na hora do download. O StashAll não guarda nem envia cookies.
 
+### Alterado
+- A opção de arquivo repetido agora diz **"Se o arquivo já existir"** ("Manter o existente", "Substituir pelo novo"), em vez de "Se a aula já tiver sido baixada": vale para qualquer vídeo, não só para aulas.
+
 ## [0.7.0] - 2026-12-17
 
 ### Adicionado
