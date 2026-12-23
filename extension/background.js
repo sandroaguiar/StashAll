@@ -8,7 +8,7 @@ function videoLabel(container, quality) {
 }
 
 async function getSettings() {
-  const s = await chrome.storage.local.get(["mode", "folder", "lastFolder", "videoContainer", "videoQuality", "duplicates"]);
+  const s = await chrome.storage.local.get(["mode", "folder", "lastFolder", "videoContainer", "videoQuality", "duplicates", "cookiesSource", "cookiesFile", "cookiesAlways"]);
   return {
     mode: s.mode || "folder",
     folder: s.folder || "",
@@ -16,6 +16,9 @@ async function getSettings() {
     videoContainer: s.videoContainer || "mp4",
     videoQuality: s.videoQuality || "best",
     duplicates: s.duplicates || "keep",
+    // "Cookies de login": o yt-dlp lê os cookies do navegador escolhido (ou de um cookies.txt)
+    // só quando o vídeo pede login, a menos que "Usar em todos os downloads" esteja marcado.
+    cookies: { source: s.cookiesSource || "none", file: s.cookiesFile || "", always: !!s.cookiesAlways },
   };
 }
 
@@ -52,6 +55,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       return true;
     case "pickFolder":
       pickFolder(msg.initial, msg.title).then(reply);
+      return true;
+    case "pickCookieFile":
+      pickCookieFile(msg.initial).then(reply);
       return true;
     case "saveAttachment":
       saveAttachment(msg).then(reply);
@@ -205,6 +211,36 @@ async function siteCheck(url) {
 // Janela "escolher pasta". No Firefox o popup fecha assim que a janela abre, e o código do popup morre
 // junto: por isso a pasta escolhida é gravada aqui, no fundo da extensão. Usa uma porta (e não um pedido
 // único) para o navegador manter o fundo ativo até o usuário escolher.
+// Escolha do cookies.txt: como a da pasta, quem grava a resposta é o background (no Firefox o
+// popup fecha quando a janela de escolha abre).
+function pickCookieFile(initial) {
+  return new Promise((resolve) => {
+    let port;
+    try {
+      port = chrome.runtime.connectNative(HOST);
+    } catch (e) {
+      return resolve({ type: "error", error: String(e) });
+    }
+    let done = false;
+    const end = (r) => {
+      if (done) return;
+      done = true;
+      try { port.disconnect(); } catch (_) {}
+      resolve(r);
+    };
+    port.onMessage.addListener(async (m) => {
+      if (m.type === "alive") return;
+      if (m.type === "file" && m.file) await chrome.storage.local.set({ cookiesFile: m.file, cookiesSource: "file" });
+      end(m);
+    });
+    port.onDisconnect.addListener((p) => {
+      const err = (p && p.error && p.error.message) || (chrome.runtime.lastError && chrome.runtime.lastError.message);
+      end({ type: "error", error: err || "O helper fechou inesperadamente." });
+    });
+    port.postMessage({ action: "pickFile", initial });
+  });
+}
+
 function pickFolder(initial, title) {
   return new Promise((resolve) => {
     let port;
@@ -334,7 +370,7 @@ const audioCache = new Map();
 async function audioTracks(url) {
   const c = audioCache.get(url);
   if (c && Date.now() - c.ts < 30 * 60 * 1000) return c.res;
-  const res = await oneShot({ action: "audioTracks", url });
+  const res = await oneShot({ action: "audioTracks", url, cookies: (await getSettings()).cookies });
   if (res && res.type === "audioTracks" && !res.error) audioCache.set(url, { ts: Date.now(), res });
   return res;
 }
@@ -409,6 +445,7 @@ async function startBatch(job, existingId) {
     container: s.videoContainer,
     quality: s.videoQuality,
     duplicates: s.duplicates,
+    cookies: s.cookies,
     folder,
     lastFolder: s.lastFolder || s.folder,
   });

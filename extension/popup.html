@@ -111,6 +111,32 @@
     <div id="videoNote" class="note"></div>
   </section>
 
+  <section class="card">
+    <div class="label">Cookies de login</div>
+    <div class="row">
+      <select id="cookieSource">
+        <option value="none">Desligado</option>
+        <option value="firefox">Firefox</option>
+        <option value="brave">Brave</option>
+        <option value="chrome">Chrome</option>
+        <option value="edge">Edge</option>
+        <option value="opera">Opera / Opera GX</option>
+        <option value="vivaldi">Vivaldi</option>
+        <option value="chromium">Chromium</option>
+        <option value="whale">Whale</option>
+        <option value="file">Arquivo cookies.txt…</option>
+      </select>
+    </div>
+    <div id="cookieFileRow" class="folder" hidden>
+      <span id="cookieFilePath" class="path">Nenhum arquivo escolhido</span>
+      <button id="pickCookieFile" class="small">Escolher</button>
+    </div>
+    <label class="check" id="cookieAlwaysRow" hidden>
+      <input type="checkbox" id="cookieAlways"> Usar em todos os downloads
+    </label>
+    <div id="cookieNote" class="note"></div>
+  </section>
+
   <section>
     <div class="label row">Recentes <button id="clear" class="link">Limpar concluídos</button></div>
     <ul id="jobs"></ul>

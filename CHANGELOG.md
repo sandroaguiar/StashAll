@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes do StashAll. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e as versões seguem o campo `version` do `extension/manifest.json`.
 
+## [0.7.1] - 2026-12-23
+
+### Adicionado
+- **Cookies de login**, como no StashBR. Novo cartão no popup para escolher de onde o yt-dlp lê o login: Firefox, Brave, Chrome, Edge, Opera, Vivaldi, Chromium, Whale ou um arquivo `cookies.txt`. Resolve o YouTube pedindo "confirme que você não é um robô" e os vídeos com restrição de idade, só para membros ou privados.
+- Os cookies são usados **só quando o site pede login**: o download é tentado sem eles e, se o yt-dlp responder que precisa de login, o popup mostra "Precisa de login: tentando de novo com os cookies…" e repete com eles; o resto do lote já segue com eles. A opção **Usar em todos os downloads** os usa sempre.
+- A consulta de idiomas e legendas do YouTube e a consulta prévia (resolução, "Já existia") também usam os cookies quando o site pede login.
+- Os cookies ficam no PC: quem os lê é o yt-dlp, na hora do download. O StashAll não guarda nem envia cookies.
+
 ## [0.7.0] - 2026-12-17
 
 ### Adicionado

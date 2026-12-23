@@ -649,7 +649,7 @@ $("#pageRefresh").addEventListener("click", () => {
 
 // ---------------- configurações ----------------
 async function renderSettings() {
-  const s = await chrome.storage.local.get(["mode", "folder", "videoContainer", "videoQuality", "duplicates"]);
+  const s = await chrome.storage.local.get(["mode", "folder", "videoContainer", "videoQuality", "duplicates", "cookiesSource", "cookiesFile", "cookiesAlways"]);
   $("#duplicates").value = s.duplicates || "keep";
   const vc = s.videoContainer || "mp4", vq = s.videoQuality || "best";
   $("#videoContainer").value = vc;
@@ -666,7 +666,38 @@ async function renderSettings() {
   fp.title = s.folder || "";
   fp.classList.toggle("dim", !s.folder);
   $("#pickFolder").textContent = s.folder ? "Alterar" : "Definir";
+
+  const src = s.cookiesSource || "none";
+  $("#cookieSource").value = src;
+  $("#cookieFileRow").hidden = src !== "file";
+  $("#cookieFilePath").textContent = s.cookiesFile || "Nenhum arquivo escolhido";
+  $("#cookieFilePath").title = s.cookiesFile || "";
+  $("#cookieFilePath").classList.toggle("dim", !s.cookiesFile);
+  $("#cookieAlwaysRow").hidden = src === "none";
+  $("#cookieAlways").checked = !!s.cookiesAlways;
+  const chromiumWarn = ["chrome", "edge", "brave", "opera", "vivaldi", "chromium", "whale"].includes(src);
+  $("#cookieNote").textContent =
+    src === "none"
+      ? "Para o YouTube pedir menos verificação anti-robô e para vídeos com restrição de idade, só para membros ou privados. Escolha o navegador em que você está logado no site (o Firefox é o que funciona melhor no Windows)."
+      : chromiumWarn
+      ? "Navegadores Chromium criptografam os cookies no Windows e o yt-dlp muitas vezes não consegue lê-los. Se falhar, feche totalmente esse navegador, ou use Firefox / um arquivo cookies.txt."
+      : src === "file"
+      ? "Exporte um cookies.txt do site (com uma extensão de cookies.txt) enquanto estiver logado."
+      : "Usados só quando o vídeo pede login, a menos que 'todos os downloads' esteja marcado. Os cookies ficam no seu PC: o yt-dlp os lê na hora do download.";
+  $("#cookieNote").classList.toggle("warn", chromiumWarn);
 }
+
+$("#cookieSource").addEventListener("change", async (e) => {
+  const v = e.target.value;
+  await chrome.storage.local.set({ cookiesSource: v });
+  if (v === "file" && !(await chrome.storage.local.get("cookiesFile")).cookiesFile) pickCookieFile();
+});
+async function pickCookieFile() {
+  const cur = (await chrome.storage.local.get("cookiesFile")).cookiesFile;
+  send({ type: "pickCookieFile", initial: cur }); // o background grava o arquivo escolhido
+}
+$("#pickCookieFile").addEventListener("click", pickCookieFile);
+$("#cookieAlways").addEventListener("change", (e) => chrome.storage.local.set({ cookiesAlways: e.target.checked }));
 
 document.querySelectorAll(".seg button").forEach((b) =>
   b.addEventListener("click", () => chrome.storage.local.set({ mode: b.dataset.mode }))
@@ -697,6 +728,7 @@ function statusText(j) {
     case "downloading": {
       // Um vídeo só: sem "1 de 1" e sem repetir o título, que já está na linha de cima.
       const planB = /\(plano B\)$/.test(j.current || "") ? " · plano B" : "";
+      if (j.stage === "retrying with login cookies") return "Precisa de login: tentando de novo com os cookies…";
       if (n <= 1) return (j.stage === "converting" ? "Convertendo…" : `Baixando · ${Math.round(j.percent || 0)}%`) + planB;
       const pos = `${page ? "Vídeo" : "Aula"} ${j.item || 1} de ${n}`;
       if (j.stage === "converting") return `${pos} · convertendo…`;

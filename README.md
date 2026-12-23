@@ -28,6 +28,14 @@ Em vídeos do YouTube, o cartão **Vídeos nesta página** consulta sozinho os i
 
 A última escolha fica lembrada; **Atualizar idiomas e legendas** refaz a consulta.
 
+## Cookies de login (YouTube e vídeos que pedem login)
+
+O YouTube às vezes pede a verificação "confirme que você não é um robô", e alguns vídeos exigem login (restrição de idade, só para membros, privados). Para esses casos, escolha no cartão **Cookies de login** o navegador em que você está logado no site:
+
+- **Firefox** é o que funciona melhor no Windows. Os navegadores Chromium (Brave, Chrome, Edge…) criptografam os cookies, e o yt-dlp muitas vezes não consegue lê-los; nesse caso, feche totalmente esse navegador ou use um **arquivo cookies.txt** exportado do site.
+- Os cookies são usados **só quando o vídeo pede login**: o StashAll tenta primeiro sem eles e, se o site pedir, mostra "Precisa de login: tentando de novo com os cookies…" e repete com eles (o resto do lote já segue com eles). Marque **Usar em todos os downloads** para usá-los sempre.
+- Quem lê os cookies é o yt-dlp, no seu PC, na hora do download. O StashAll não guarda nem envia os cookies para lugar nenhum.
+
 ## Cursos: três tipos de plataforma
 
 O StashAll reconhece três jeitos de as plataformas de curso entregarem as aulas. Cada plataforma atendida tem um leitor próprio em `extension/sites/`, ativado só no endereço dela (veja `content_scripts` no `manifest.json`).
@@ -139,6 +147,7 @@ O StashAll e o StashBR têm IDs e helpers próprios e podem ficar instalados jun
 | Docebo: aulas sem número ou "Curso 1234" | Recarregue a página do curso (F5) antes de abrir as aulas. |
 | Docebo: erro 403 numa aula capturada | O link expirou: abra a aula de novo e baixe outra vez. |
 | Hubla: "algumas aulas não foram capturadas" | O aviso diz quais são. Clique de novo em **Capturar e baixar o curso inteiro** (ou do módulo): as aulas já capturadas são reaproveitadas e só as que faltam são tentadas. |
+| YouTube: "verificação anti-robô" ou "exige login" | Em **Cookies de login**, escolha o navegador em que você está logado no YouTube (de preferência o Firefox) e baixe de novo. |
 | Erro 403 numa aula | Atualize o yt-dlp pelo popup e use **Tentar as que faltam**. |
 | Outro problema | Veja o registro do último lote em `%TEMP%\stashall-last-download.log`. |
 

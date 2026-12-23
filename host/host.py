@@ -196,6 +196,22 @@ def _secs_label(s):
     return ("%dh%02dm%02ds" % (h, m, sec)) if h else ("%dm%02ds" % (m, sec))
 
 
+def cookie_args(cookies):
+    """yt-dlp options for the login cookies chosen in the popup ("Cookies de login"), or []."""
+    if not cookies:
+        return []
+    src, path = cookies.get("source"), cookies.get("file")
+    if src == "file" and path:
+        return ["--cookies", path]
+    if src in COOKIE_BROWSERS:
+        return ["--cookies-from-browser", src]
+    return []
+
+
+def has_cookies(cookies):
+    return bool(cookie_args(cookies or {}))
+
+
 def build_args(msg, folder, tempdir, cookies):
     kind = msg.get("format", "video")
     if kind == "mp4":  # older extension versions
@@ -454,12 +470,12 @@ def safe_name(text, limit=110):
     return (t[:limit].rstrip(". ") or "sem titulo")
 
 
-def probe(msg, folder, tempdir):
+def probe(msg, folder, tempdir, cookies=None):
     """Which stream would yt-dlp pick for this lesson? Returns (width, height, ext) or None.
 
     Simulates only (no download): the same arguments as the real run, so the same format choice.
     """
-    args = build_args(msg, folder, tempdir, None)
+    args = build_args(msg, folder, tempdir, cookies)
     drop_pair = {"--progress-template", "--print"}
     clean, skip = [], False
     for a in args:
@@ -532,7 +548,19 @@ def lang_label(code):
     return "%s (%s)" % (name, region) if region else name
 
 
-def audio_tracks(url):
+def audio_tracks(url, cookies=None):
+    """Asks once without cookies; when YouTube wants a sign-in (anti-bot check, age), asks again
+    with the "Cookies de login" chosen in the popup."""
+    cookies = cookies or {}
+    always = cookies.get("always") and has_cookies(cookies)
+    res = _audio_tracks(url, cookies if always else None)
+    if res.get("needsLogin") and not always and has_cookies(cookies):
+        log("AUDIO TRACKS: needs sign-in, asking again with the login cookies")
+        res = _audio_tracks(url, cookies)
+    return res
+
+
+def _audio_tracks(url, cookies=None):
     """Which audio languages does this video offer? (A dubbed YouTube video carries one track per language.)
 
     Reads the format list with yt-dlp (nothing is downloaded). Returns {"tracks": [{"lang": "pt-BR", "label":
@@ -544,13 +572,15 @@ def audio_tracks(url):
                 f.write("AUDIO TRACKS: %s\nERROR: %s\n\n%s\n" % (url, error, (out or "")[-3000:]))
         except OSError:
             pass
-        return {"type": "audioTracks", "url": url, "tracks": tracks or [], "subs": subs or [], "error": error}
+        needs = bool(error) and explain(out or "")[1]
+        return {"type": "audioTracks", "url": url, "tracks": tracks or [], "subs": subs or [], "error": error, "needsLogin": needs}
 
     if not YTDLP or not url:
         return done(error="yt-dlp não encontrado" if not YTDLP else "sem endereço")
     args = [YTDLP, "-J", "--no-playlist", "--no-warnings", "--skip-download", "--socket-timeout", "15", "--encoding", "utf-8"]
     if DENO:
         args += ["--js-runtimes", "deno:" + DENO]
+    args += cookie_args(cookies)
     args.append(url)
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     try:
@@ -784,7 +814,7 @@ def download_batch(msg):
     run_folder = stage or folder
     tempdir = os.path.join(os.environ.get("TEMP", folder), "stashall-%d" % os.getpid())
     cookies = msg.get("cookies") or {}
-    use_cookies = cookies.get("always") and cookies.get("source") not in (None, "", "none")
+    use_cookies = bool(cookies.get("always")) and has_cookies(cookies)
     files, failures, existed, total = [], [], 0, len(items)
     top = None
     try:
@@ -824,6 +854,15 @@ def download_batch(msg):
                     break
                 done_ok, info = attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage,
                                              tempdir, cookies if use_cookies else None, i, total)
+                if done_ok is False and not use_cookies and has_cookies(cookies) and explain(info["text"])[1]:
+                    # YouTube asked for a sign-in (anti-bot check, age, members): try again with the
+                    # login cookies, and keep them for the rest of the batch.
+                    log("NEEDS SIGN-IN: retrying with the login cookies (%s)" % (cookies.get("source")))
+                    send({"type": "progress", "percent": 0, "item": i, "total": total, "current": it.get("title"),
+                          "stage": "retrying with login cookies"})
+                    use_cookies = True
+                    done_ok, info = attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage,
+                                                 tempdir, cookies, i, total)
                 if done_ok is None:
                     break  # cancelled
                 if done_ok:
@@ -914,7 +953,7 @@ def attempt_item(msg, it, url, attempt, parts, lesson, folder, run_folder, stage
     current = it.get("title") if attempt == 0 else "%s (plano B)" % it.get("title")
     send({"type": "progress", "percent": 0, "item": i, "total": total, "current": current})
     log("ITEM %d/%d:" % (i, total), it.get("title"), url, "(plan B)" if attempt else "")
-    dims = probe(one, run_folder, tempdir)
+    dims = probe(one, run_folder, tempdir, cookies)
     if clean_lang(one.get("audioLang")) and one.get("_lang"):
         # A dubbed copy gets the language in its name, so it never replaces (or is skipped as) the original.
         tag = " [%s]" % one["_lang"]
@@ -1155,7 +1194,7 @@ def main():
             elif action == "siteCheck":
                 send(site_check(msg.get("url")))
             elif action == "audioTracks":
-                send(audio_tracks(msg.get("url")))
+                send(audio_tracks(msg.get("url"), msg.get("cookies")))
             elif action == "ytdlpUpdate":
                 send(ytdlp_update())
             elif action == "download":
